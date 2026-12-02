@@ -32,6 +32,7 @@ int main(void)
     {
         return 1;
     }
+
     while (true)
     {
         if (network_is_connected())
@@ -42,6 +43,8 @@ int main(void)
         {
             printf("Wi-Fi: Disconnected\n");
         }
+        network_test_dns("example.com");
+
         // Mullan kosteuden mittaus
         gpio_put(POWER_PIN, 1);
         sleep_ms(10);

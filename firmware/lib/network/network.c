@@ -4,6 +4,7 @@
 #include "pico/cyw43_arch.h"
 #include "wifi_config.h"
 #include "lwip/netif.h"
+#include "lwip/dns.h"
 
 bool network_connect_wifi(void)
 {
@@ -50,4 +51,47 @@ bool network_is_connected(void)
         CYW43_ITF_STA);
 
     return status == CYW43_LINK_UP;
+}
+
+static void dns_callback(
+    const char *name,
+    const ip_addr_t *ipaddr,
+    void *callback_arg)
+{
+    (void)callback_arg;
+    if (ipaddr == NULL)
+    {
+        printf("DNS resolution failed: %s\n", name);
+    }
+    else
+    {
+        printf("DNS resolved: %s -> %s\n", name, ipaddr_ntoa(ipaddr));
+    }
+}
+
+void network_test_dns(const char *hostname)
+{
+    ip_addr_t ip;
+
+    cyw43_arch_lwip_begin();
+
+    err_t result = dns_gethostbyname(
+        hostname,
+        &ip,
+        dns_callback,
+        NULL);
+
+    if (result == ERR_OK)
+    {
+        printf("DNS resolved: %s -> %s\n", hostname, ipaddr_ntoa(&ip));
+    }
+    else if (result == ERR_INPROGRESS)
+    {
+        printf("DNS request started ...\n");
+    }
+    else
+    {
+        printf("DNS failed to resolve. Error: %d\n", result);
+    }
+    cyw43_arch_lwip_end();
 }

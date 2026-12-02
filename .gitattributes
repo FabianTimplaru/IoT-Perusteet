@@ -1,2 +1,2 @@
 *.cmake linguist-detectable=false
-CMakeLists.txt linguist-detectable=false
+CMakeLists.txt linguist-detectable=falsegit commit -m
