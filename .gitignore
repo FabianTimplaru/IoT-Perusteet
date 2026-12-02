@@ -3,3 +3,4 @@ build/
 Iot perusteet - Fabian Timplaru.docx
 node_modules/
 dist/
+firmware/include/wifi_config.h

@@ -22,12 +22,17 @@ project(firmware C CXX ASM)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 pico_sdk_init()
-
+add_subdirectory(lib/dht11)
+add_subdirectory(lib/network)
 add_executable(firmware main.c)
+
+target_include_directories(firmware PRIVATE include)
 
 target_link_libraries(firmware
     pico_stdlib
     hardware_adc
+    dht11_driver
+    network_driver
 )
 
 pico_enable_stdio_usb(firmware 1)
