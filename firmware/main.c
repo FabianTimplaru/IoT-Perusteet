@@ -3,6 +3,7 @@
 #include "hardware/adc.h"
 #include "dht11.h"
 #include "network.h"
+#include "backend_config.h"
 
 // GPIO pin and ADC channel definitions
 #define DHT11_PIN 14
@@ -38,10 +39,6 @@ int main(void)
     }
 
     bool tls_ready = network_init_tls();
-    if (tls_ready)
-    {
-        network_test_dns("example.com");
-    }
 
     // Main measurement loop
     while (true)
@@ -96,6 +93,22 @@ int main(void)
                 dht.humidity,
                 dht.temperature,
                 (unsigned int)raw_value);
+
+            if (tls_ready && network_is_connected())
+            {
+                if (network_send_measurement(BACKEND_HOSTNAME, json))
+                {
+                    printf("Measurement queued successfully!\n");
+                }
+                else
+                {
+                    printf("Measurement not queued!\n");
+                }
+            }
+            else
+            {
+                printf("Cannot send measurement: TLS not ready or Wi-Fi disconnected.\n");
+            }
 
             printf("JSON: %s\n", json);
         }

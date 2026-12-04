@@ -1,4 +1,7 @@
 #include "network.h"
+#include "http.h"
+#include "tls.h"
+#include "dns.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include "pico/cyw43_arch.h"
@@ -7,15 +10,11 @@
 #include "lwip/dns.h"
 #include "lwip/altcp.h"
 #include "lwip/altcp_tls.h"
-#include "test_ca.h"
 #include "mbedtls/ssl.h"
-#include "lwip/tcp.h"
 #include <string.h>
 // ==================================================
 // TLS configuration and module state
 // ==================================================
-static struct altcp_tls_config *tls_config = NULL;
-
 typedef struct
 {
     char hostname[256];
@@ -35,16 +34,11 @@ static err_t tls_connected_callback(
 static void tls_error_callback(
     void *arg,
     err_t err);
-static void network_test_tls(
-    const ip_addr_t *ipaddr,
-    const char *hostname);
-static err_t network_send_http_get(struct altcp_pcb *pcb);
-static err_t http_recv_callback(
+static err_t network_recv_callback(
     void *arg,
     struct altcp_pcb *pcb,
     struct pbuf *p,
     err_t err);
-
 // ==================================================
 // Wi-Fi initialization and connection
 // ==================================================
@@ -115,108 +109,15 @@ static void dns_callback(
     else
     {
         printf("DNS resolved: %s -> %s\n", name, ipaddr_ntoa(ipaddr));
-        network_test_tls(ipaddr, name);
-    }
-}
-
-void network_test_dns(const char *hostname)
-{
-    ip_addr_t ip;
-
-    cyw43_arch_lwip_begin();
-
-    err_t result = dns_gethostbyname(
-        hostname,
-        &ip,
-        dns_callback,
-        NULL);
-
-    if (result == ERR_OK)
-    {
-        printf("DNS resolved: %s -> %s\n", hostname, ipaddr_ntoa(&ip));
-        network_test_tls(&ip, hostname);
-    }
-    else if (result == ERR_INPROGRESS)
-    {
-        printf("DNS request started ...\n");
-    }
-    else
-    {
-        printf("DNS failed to resolve. Error: %d\n", result);
-    }
-    cyw43_arch_lwip_end();
-}
-
-// ==================================================
-// TLS configuration and initialization
-// ==================================================
-static struct altcp_tls_config *network_create_tls_config(
-    const uint8_t *ca,
-    size_t ca_len)
-{
-    struct altcp_tls_config *config = altcp_tls_create_config_client(ca, ca_len);
-
-    if (config == NULL)
-    {
-        printf("Failed to create TLS config!\n");
-    }
-    else
-    {
-        printf("TLS configuration created!\n");
-    }
-    return config;
-}
-
-bool network_init_tls(void)
-{
-    cyw43_arch_lwip_begin();
-    tls_config = network_create_tls_config((const uint8_t *)TEST_CA, sizeof(TEST_CA));
-    cyw43_arch_lwip_end();
-    return tls_config != NULL;
-}
-
-// ==================================================
-// TLS connection establishment
-// ==================================================
-static void network_test_tls(const ip_addr_t *ipaddr, const char *hostname)
-{
-    if (tls_config == NULL)
-    {
-        printf("Config not initialized!\n");
-        return;
-    }
-
-    struct altcp_pcb *pcb = altcp_tls_new(tls_config, IPADDR_TYPE_V4);
-    if (pcb == NULL)
-    {
-        printf("Failed to create TLS PCB!\n");
-        return;
-    }
-    printf("TLS PCB created!\n");
-    int ret = mbedtls_ssl_set_hostname(altcp_tls_context(pcb), hostname);
-    if (ret != 0)
-    {
-        printf("Failed to set hostname! Error: %d\n", ret);
-        altcp_abort(pcb);
-        return;
-    }
-    printf("Hostname set!\n");
-    altcp_err(pcb, tls_error_callback);
-    altcp_recv(pcb, http_recv_callback);
-
-    err_t result = altcp_connect(
-        pcb,
-        ipaddr,
-        443,
-        tls_connected_callback);
-    if (result != ERR_OK)
-    {
-        printf("TLS failed! Error: %d\n", result);
-        altcp_abort(pcb);
-    }
-    else
-    {
-        printf("TLS connection initiated...\n");
+        if (!network_start_tls(
+                ipaddr,
+                name,
+                tls_connected_callback,
+                tls_error_callback,
+                network_recv_callback))
+        {
+            request_state.busy = false;
+        }
     }
 }
 
@@ -234,6 +135,7 @@ static err_t tls_connected_callback(
     if (err != ERR_OK)
     {
         printf("TLS handshake failed! Error: %d\n", err);
+        request_state.busy = false;
         altcp_abort(pcb);
         return ERR_ABRT;
     }
@@ -247,12 +149,14 @@ static err_t tls_connected_callback(
     if (flags != 0)
     {
         printf("Certificate verification failed! Flags: %lu\n", (unsigned long)flags);
+        request_state.busy = false;
         altcp_abort(pcb);
         return ERR_ABRT;
     }
     if (network_send_http_post(pcb, request_state.hostname, request_state.json) != ERR_OK)
     {
         printf("Failed to send HTTP POST request!\n");
+        request_state.busy = false;
         altcp_abort(pcb);
         return ERR_ABRT;
     }
@@ -266,72 +170,26 @@ static void tls_error_callback(
 {
     (void)arg;
     printf("TLS failed!Error: %d\n", err);
+    request_state.busy = false;
 }
 
+static err_t network_recv_callback(
+    void *arg,
+    struct altcp_pcb *pcb,
+    struct pbuf *p,
+    err_t err)
+{
+    bool ending = (p == NULL || err != ERR_OK);
+    err_t result = http_recv_callback(arg, pcb, p, err);
+    if (ending || result == ERR_ABRT)
+    {
+        request_state.busy = false;
+    }
+    return result;
+}
 // ==================================================
 // HTTP communication
 // ==================================================
-static err_t network_send_http_get(struct altcp_pcb *pcb)
-{
-    const char request[] = "GET / HTTP/1.1\r\n"
-                           "Host: example.com\r\n"
-                           "Connection: close\r\n"
-                           "\r\n";
-
-    err_t ret = altcp_write(
-        pcb,
-        request,
-        sizeof(request) - 1,
-        TCP_WRITE_FLAG_COPY);
-    if (ret != ERR_OK)
-    {
-        printf("Request failed!Error: %d\n", ret);
-        return ret;
-    }
-
-    return altcp_output(pcb);
-}
-
-static err_t network_send_http_post(
-    struct altcp_pcb *pcb,
-    const char *hostname,
-    const char *json)
-{
-    char request[512];
-    size_t content_length = strlen(json);
-    int request_len = snprintf(
-        request,
-        sizeof(request),
-        "POST /api/measurements HTTP/1.1\r\n"
-        "Host: %s\r\n"
-        "Content-Type: application/json\r\n"
-        "Content-Length: %zu\r\n"
-        "Connection: close\r\n"
-        "\r\n"
-        "%s",
-        hostname,
-        content_length,
-        json);
-
-    if (request_len < 0 || request_len >= (int)sizeof(request))
-    {
-        printf("Request buffer overflow or snprintf error!\n");
-        return ERR_VAL;
-    }
-    err_t ret = altcp_write(
-        pcb,
-        request,
-        (u16_t)request_len,
-        TCP_WRITE_FLAG_COPY);
-    if (ret != ERR_OK)
-    {
-        printf("Request failed!Error: %d\n", ret);
-        return ret;
-    }
-
-    return altcp_output(pcb);
-}
-
 bool network_send_measurement(
     const char *hostname,
     const char *json)
@@ -347,7 +205,7 @@ bool network_send_measurement(
         return false;
     }
     cyw43_arch_lwip_begin();
-    if (request_state.busy || tls_config == NULL)
+    if (request_state.busy || !tls_is_initialized())
     {
         printf("Network is busy or TLS not initialized!\n");
         cyw43_arch_lwip_end();
@@ -356,70 +214,18 @@ bool network_send_measurement(
     memcpy(request_state.hostname, hostname, strlen(hostname) + 1);
     memcpy(request_state.json, json, strlen(json) + 1);
     request_state.busy = true;
-    ip_addr_t ip;
-
-    err_t result = dns_gethostbyname(
+    err_t result = network_resolve_dns(
         request_state.hostname,
-        &ip,
         dns_callback,
         NULL);
-
-    if (result == ERR_OK)
+    if (result != ERR_OK && result != ERR_INPROGRESS)
     {
-        network_test_tls(&ip, request_state.hostname);
-    }
-    else if (result == ERR_INPROGRESS)
-    {
-        printf("DNS request started ...\n");
-    }
-    else
-    {
-        printf("DNS failed to resolve. Error: %d\n", result);
+        printf("Failed to resolve DNS!\n");
         request_state.busy = false;
         cyw43_arch_lwip_end();
         return false;
     }
-
+    bool accepted = request_state.busy;
     cyw43_arch_lwip_end();
-    return true;
-}
-
-static err_t http_recv_callback(
-    void *arg,
-    struct altcp_pcb *pcb,
-    struct pbuf *p,
-    err_t err)
-{
-    (void)arg;
-    struct pbuf *current = p;
-
-    if (err != ERR_OK)
-    {
-        if (p != NULL)
-        {
-            pbuf_free(p);
-        }
-        altcp_abort(pcb);
-        return ERR_ABRT;
-    }
-    if (p == NULL)
-    {
-        printf("HTTP connection closed by server.\n");
-        err_t ret = altcp_close(pcb);
-        if (ret != ERR_OK)
-        {
-            altcp_abort(pcb);
-            return ERR_ABRT;
-        }
-        return ERR_OK;
-    }
-    while (current != NULL)
-    {
-        printf("%.*s", (int)current->len, (const char *)current->payload);
-        current = current->next;
-    }
-    altcp_recved(pcb, p->tot_len);
-    pbuf_free(p);
-
-    return ERR_OK;
+    return accepted;
 }

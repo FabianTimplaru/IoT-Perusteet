@@ -4,3 +4,5 @@ Iot perusteet - Fabian Timplaru.docx
 node_modules/
 dist/
 firmware/include/wifi_config.h
+firmware/include/backend_config.h
+Iot perusteet - Fabian Timplaru.docx

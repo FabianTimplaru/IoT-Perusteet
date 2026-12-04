@@ -1,4 +1,4 @@
-add_library(network_driver network.c)
+add_library(network_driver network.c http.c tls.c dns.c)
 target_include_directories( network_driver PUBLIC . ../../include)
 target_link_libraries(
     network_driver

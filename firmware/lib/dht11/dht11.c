@@ -1,30 +1,21 @@
 #include "dht11.h"
-
 #include "pico/stdlib.h"
-
 #include "hardware/gpio.h"
-
 #include <stdint.h>
 
 bool dht11_read(uint gpio, dht11_data_t *data)
 {
-    // Lähetetään DHT11:lle aloitussignaali
-
+    // Sending starting request to DHT11
     gpio_init(gpio);
     gpio_pull_up(gpio);
-
     gpio_set_dir(gpio, GPIO_OUT);
-
     gpio_put(gpio, 0);
     sleep_ms(20);
-
     gpio_put(gpio, 1);
     sleep_us(30);
-
     gpio_set_dir(gpio, GPIO_IN);
 
-    // Odotetaan DHT11:n vastausta
-
+    // Waiting for DHT11 answer
     uint32_t timeout = 100;
 
     while (gpio_get(gpio) == 1 && timeout--)
@@ -37,8 +28,7 @@ bool dht11_read(uint gpio, dht11_data_t *data)
         return false;
     }
 
-    // DHT11:n ensimmäinen LOW-jakso
-
+    // DHT 11 LOW response
     timeout = 100;
 
     while (gpio_get(gpio) == 0 && timeout--)
@@ -51,8 +41,7 @@ bool dht11_read(uint gpio, dht11_data_t *data)
         return false;
     }
 
-    // DHT11:n HIGH-jakso
-
+    // DHT11 HIGH response
     timeout = 100;
 
     while (gpio_get(gpio) == 1 && timeout--)
@@ -64,11 +53,11 @@ bool dht11_read(uint gpio, dht11_data_t *data)
     {
         return false;
     }
-   uint8_t bits[5] = {0};
+    uint8_t bits[5] = {0};
 
     for (int i = 0; i < 40; i++)
     {
-        // Odota bitin alkua (LOW)
+        // Waiting for the start of the next bit
 
         timeout = 100;
 
@@ -82,7 +71,7 @@ bool dht11_read(uint gpio, dht11_data_t *data)
             return false;
         }
 
-        // Mittaa HIGH-pulssin pituus
+        // Measuring the length of the HIGH pulse to determine if it's a 0 or 1
 
         uint32_t pulse_length = 0;
 
@@ -97,16 +86,13 @@ bool dht11_read(uint gpio, dht11_data_t *data)
             }
         }
 
-        // Pitkä HIGH = 1
-        // Lyhyt HIGH = 0
-
         if (pulse_length > 40)
         {
             bits[i / 8] |= (1 << (7 - (i % 8)));
         }
     }
 
-        data->humidity = bits[0];
+    data->humidity = bits[0];
     data->temperature = bits[2];
 
     return true;
