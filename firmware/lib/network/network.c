@@ -5,10 +5,33 @@
 #include "wifi_config.h"
 #include "lwip/netif.h"
 #include "lwip/dns.h"
-#include "lwip/tcp.h"
+#include "lwip/altcp.h"
+#include "lwip/altcp_tls.h"
+#include "test_ca.h"
+#include "mbedtls/ssl.h"
+// ==================================================
+// TLS configuration and module state
+// ==================================================
+static struct altcp_tls_config *tls_config = NULL;
 
-static void network_test_tcp(const ip_addr_t *ipaddr);
+// ==================================================
+// Forward declarations
+// ==================================================
+static err_t tls_connected_callback(
+    void *arg,
+    struct altcp_pcb *pcb,
+    err_t err);
 
+static void tls_error_callback(
+    void *arg,
+    err_t err);
+static void network_test_tls(
+    const ip_addr_t *ipaddr,
+    const char *hostname);
+
+// ==================================================
+// Wi-Fi initialization and connection
+// ==================================================
 bool network_connect_wifi(void)
 {
     if (cyw43_arch_init() != 0)
@@ -47,6 +70,9 @@ bool network_connect_wifi(void)
     return true;
 }
 
+// ==================================================
+// Wi-Fi connection status
+// ==================================================
 bool network_is_connected(void)
 {
     int status = cyw43_tcpip_link_status(
@@ -56,6 +82,9 @@ bool network_is_connected(void)
     return status == CYW43_LINK_UP;
 }
 
+// ==================================================
+// DNS resolution and callbacks
+// ==================================================
 static void dns_callback(
     const char *name,
     const ip_addr_t *ipaddr,
@@ -69,7 +98,7 @@ static void dns_callback(
     else
     {
         printf("DNS resolved: %s -> %s\n", name, ipaddr_ntoa(ipaddr));
-        network_test_tcp(ipaddr);
+        network_test_tls(ipaddr, name);
     }
 }
 
@@ -88,7 +117,7 @@ void network_test_dns(const char *hostname)
     if (result == ERR_OK)
     {
         printf("DNS resolved: %s -> %s\n", hostname, ipaddr_ntoa(&ip));
-        network_test_tcp(&ip);
+        network_test_tls(&ip, hostname);
     }
     else if (result == ERR_INPROGRESS)
     {
@@ -101,52 +130,107 @@ void network_test_dns(const char *hostname)
     cyw43_arch_lwip_end();
 }
 
-static err_t tcp_connected_callback(
+// ==================================================
+// TLS configuration and initialization
+// ==================================================
+static struct altcp_tls_config *network_create_tls_config(
+    const uint8_t *ca,
+    size_t ca_len)
+{
+    struct altcp_tls_config *config = altcp_tls_create_config_client(ca, ca_len);
+
+    if (config == NULL)
+    {
+        printf("Failed to create TLS config!\n");
+    }
+    else
+    {
+        printf("TLS configuration created!\n");
+    }
+    return config;
+}
+
+bool network_init_tls(void)
+{
+    cyw43_arch_lwip_begin();
+    tls_config = network_create_tls_config((const uint8_t *)TEST_CA, sizeof(TEST_CA));
+    cyw43_arch_lwip_end();
+    return tls_config != NULL;
+}
+
+// ==================================================
+// TLS connection establishment
+// ==================================================
+static void network_test_tls(const ip_addr_t *ipaddr, const char *hostname)
+{
+    if (tls_config == NULL)
+    {
+        printf("Config not initialized!\n");
+        return;
+    }
+
+    struct altcp_pcb *pcb = altcp_tls_new(tls_config, IPADDR_TYPE_V4);
+    if (pcb == NULL)
+    {
+        printf("Failed to create TLS PCB!\n");
+        return;
+    }
+    printf("TLS PCB created!\n");
+    int ret = mbedtls_ssl_set_hostname(altcp_tls_context(pcb), hostname);
+    if (ret != 0)
+    {
+        printf("Failed to set hostname! Error: %d\n", ret);
+        altcp_abort(pcb);
+        return;
+    }
+    printf("Hostname set!\n");
+    altcp_err(pcb, tls_error_callback);
+    err_t result = altcp_connect(
+        pcb,
+        ipaddr,
+        443,
+        tls_connected_callback);
+    if (result != ERR_OK)
+    {
+        printf("TLS failed! Error: %d\n", result);
+        altcp_abort(pcb);
+    }
+    else
+    {
+        printf("TLS connection initiated...\n");
+    }
+}
+
+// ==================================================
+// TLS connection callbacks and verification
+// ==================================================
+static err_t tls_connected_callback(
     void *arg,
-    struct tcp_pcb *pcb,
+    struct altcp_pcb *pcb,
     err_t err)
 {
     (void)arg;
-    printf("Connection result: %d\n", err);
-    err_t result = tcp_close(pcb);
+    printf("TLS handshake result: %d\n", err);
+    if (err == ERR_OK)
+    {
+        uint32_t flags = mbedtls_ssl_get_verify_result(
+            altcp_tls_context(pcb));
+        printf("Certificate verification: %lu\n",
+               (unsigned long)flags);
+    }
+    err_t result = altcp_close(pcb);
     if (result != ERR_OK)
     {
-        tcp_abort(pcb);
+        altcp_abort(pcb);
         return ERR_ABRT;
     }
     return ERR_OK;
 }
 
-static void tcp_error_callback(
+static void tls_error_callback(
     void *arg,
     err_t err)
 {
     (void)arg;
-    printf("TCP failed!Error: %d\n", err);
-}
-
-static void network_test_tcp(const ip_addr_t *ipaddr)
-{
-    struct tcp_pcb *pcb = tcp_new();
-    if (pcb == NULL)
-    {
-        printf("Failed to create TCP PCB!\n");
-        return;
-    }
-    tcp_err(pcb, tcp_error_callback);
-    err_t result = tcp_connect(
-        pcb,
-        ipaddr,
-        443,
-        tcp_connected_callback);
-
-    if (result != ERR_OK)
-    {
-        printf("TCP failed!Error: %d\n", result);
-        tcp_abort(pcb);
-    }
-    else
-    {
-        printf("TCP connection initiated...\n");
-    }
+    printf("TLS failed!Error: %d\n", err);
 }

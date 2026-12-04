@@ -4,37 +4,49 @@
 #include "dht11.h"
 #include "network.h"
 
-// Määritellään käytettävät pinnit
+// GPIO pin and ADC channel definitions
 #define DHT11_PIN 14
 #define POWER_PIN 15
 #define ADC_PIN 26
-#define ADC_CHANNEL 0 // GP26 on ADC-kanava 0
+#define ADC_CHANNEL 0 // GP26 corresponds to ADC channel 0
 
+// Forward declarations
 float calculate_moisture(uint16_t adc);
 
 int main(void)
 {
     stdio_init_all();
 
+    // Initialize the soil moisture sensor power pin
     gpio_init(POWER_PIN);
     gpio_set_dir(POWER_PIN, GPIO_OUT);
     gpio_put(POWER_PIN, 0);
 
+    // Initialize the ADC for soil moisture measurements
     adc_init();
     adc_gpio_init(ADC_PIN);
     adc_select_input(ADC_CHANNEL);
 
-    sleep_ms(2000);
+    sleep_ms(7000);
 
     printf("ViherVahti started!\n");
 
+    // Initialize Wi-Fi and TLS
     if (!network_connect_wifi())
     {
         return 1;
     }
 
+    bool tls_ready = network_init_tls();
+    if (tls_ready)
+    {
+        network_test_dns("example.com");
+    }
+
+    // Main measurement loop
     while (true)
     {
+        // Check current network connectivity
         if (network_is_connected())
         {
             printf("Wi-Fi: Connected\n");
@@ -43,9 +55,17 @@ int main(void)
         {
             printf("Wi-Fi: Disconnected\n");
         }
-        network_test_dns("example.com");
 
-        // Mullan kosteuden mittaus
+        if (tls_ready)
+        {
+            printf("TLS initialized!\n");
+        }
+        else
+        {
+            printf("TLS: initialization failed\n");
+        }
+
+        // Measure soil moisture
         gpio_put(POWER_PIN, 1);
         sleep_ms(10);
 
@@ -58,7 +78,7 @@ int main(void)
         printf("ADC: %u\n", (unsigned int)raw_value);
         printf("Soil moisture: %.2f %%\n", moisture);
 
-        // Lämpötilan ja ilmankosteuden mittaus
+        // Measure air temperature and humidity
         dht11_data_t dht;
 
         if (dht11_read(DHT11_PIN, &dht))
@@ -67,6 +87,7 @@ int main(void)
             printf("Air humidity: %d %%\n", dht.humidity);
             char json[256];
 
+            // Construct the JSON measurement payload
             snprintf(
                 json,
                 sizeof(json),
@@ -90,16 +111,17 @@ int main(void)
     return 0;
 }
 
-// Funktio, joka laskee kosteuden regressiokaavan avulla
+// Quadratic regression model based on documented soil moisture calibration
 float regression(float x)
 {
     return 0.0000909081f * x * x - 0.244061f * x + 177.237f;
 }
 
-// Funktio, joka laskee mullan kosteuden suhteellisina prosentteina ADC-arvon perusteella
+// Convert the ADC reading into relative soil moisture percentage
 float calculate_moisture(uint16_t adc)
 {
-    // 1342 ADC on mitä realistisesti tarkottaa kuiva multa, ei multa jossa olisi 0g vettä
+    // ADC value representing realistically dry soil,
+    // rather than soil containing no water at all
     const float dry_adc = 1342.0f;
     const float wet_adc = 3400.0f;
 

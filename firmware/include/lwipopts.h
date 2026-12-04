@@ -13,9 +13,10 @@
 #define LWIP_DHCP 1
 #define LWIP_ETHERNET 1
 #define LWIP_ARP 1
-#define LWIP_ALTCP 0
-#define LWIP_ALTCP_TLS 0
-#define LWIP_ALTCP_TLS_MBEDTLS 0
+#define LWIP_ALTCP 1
+#define LWIP_ALTCP_TLS 1
+#define LWIP_ALTCP_TLS_MBEDTLS 1
+#define ALTCP_MBEDTLS_AUTHMODE MBEDTLS_SSL_VERIFY_REQUIRED
 
 // Estetään tarpeettomia ominaisuuksia säästämään muistia
 #define LWIP_IPV6 0
