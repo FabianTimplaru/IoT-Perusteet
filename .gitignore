@@ -6,3 +6,4 @@ dist/
 firmware/include/wifi_config.h
 firmware/include/backend_config.h
 Iot perusteet - Fabian Timplaru.docx
+.env
