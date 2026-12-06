@@ -17,6 +17,9 @@ import { getSettings, updateSettings } from './storage/settings.store';
 import 'dotenv/config';
 import cors from 'cors';
 import { rateLimit } from 'express-rate-limit';
+import { initializeWebPush } from './services/notification.service';
+import { checkMoistureWarning } from './services/moistureWarning.service';
+import { startStatusNotificationService } from './services/statusNotification.service';
 
 const app: Express = express();
 const PORT = Number(process.env.PORT ?? 3000);
@@ -197,6 +200,10 @@ app.post('/api/measurements', async (req: Request, res: Response) => {
 
         await addMeasurement(measurement);
         broadcastMeasurement(measurement);
+        void checkMoistureWarning().catch(() => {
+            console.error("Moisture warning check failed");
+        });
+
         res.status(201).json({
             "message": "Measurements received",
             "success": true
@@ -259,6 +266,7 @@ app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
     res.status(statusCode).json({ error: message });
 });
 
+initializeWebPush();
 // Start the server
 if (!process.env.API_TOKEN?.trim() || !process.env.SETTINGS_TOKEN) {
     console.error("API_TOKEN is not set in the environment variables. The server will not start.");
@@ -268,6 +276,7 @@ if (!process.env.API_TOKEN?.trim() || !process.env.SETTINGS_TOKEN) {
 if (Number.isInteger(PORT) && PORT > 0 && PORT < 65536) {
     app.listen(PORT, "0.0.0.0", () => {
         console.log(`Server is running on http://localhost:${PORT}`);
+        startStatusNotificationService();
     });
 } else {
     console.error(`Invalid PORT number: ${PORT}. Please set a valid port number between 1 and 65535.`);

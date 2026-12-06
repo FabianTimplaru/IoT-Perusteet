@@ -72,3 +72,12 @@ export async function getLatestMeasurement(): Promise<PublicMeasurement | undefi
         `);
     return result.rows[0];
 }
+
+export async function getAverageMoisture(): Promise<number | null> {
+    const result = await pool.query<{ averageMoisture: number | null; }>(`
+        SELECT AVG(moisture)::double precision AS "averageMoisture"
+        FROM measurements
+        WHERE timestamp >= NOW() - INTERVAL '5 minutes'
+        `);
+    return result.rows[0]?.averageMoisture ?? null;
+}
