@@ -50,8 +50,8 @@ export async function getAggregatedMeasurements(
                 '2000-01-01 00:00:00+00'::timestamptz
             ) AS timestamp,
             ROUND(AVG(air_humidity)::numeric, 2)::double precision AS "airHumidity",
-            ROUND(AVG(moisture)::numeric, 2)::double precision AS moisture
-            ROUND(AVG(temperature)::numeric, 2)::double precision AS temperature,
+            ROUND(AVG(moisture)::numeric, 2)::double precision AS moisture,
+            ROUND(AVG(temperature)::numeric, 2)::double precision AS temperature
         FROM measurements
         WHERE timestamp >= NOW() - $2::interval
         GROUP BY 1

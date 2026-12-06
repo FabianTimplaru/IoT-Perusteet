@@ -2,16 +2,36 @@ import express, { Express, NextFunction, Request, Response } from 'express';
 import { measurementSchema } from './schemas/measurement.schema';
 import { measurementRangeSchema } from './schemas/measurementRange.schema';
 import { settingsSchema } from './schemas/settings.schema';
+import {
+    upsertPushSubscription,
+    deletePushSubscription
+} from './storage/pushSubscription.store';
+import {
+    pushSubscriptionSchema,
+    deletePushSubscriptionSchema
+} from './schemas/pushSubscription.schema';
 import type { Measurement } from './types/measurement';
 import type { PublicMeasurement } from './types/publicMeasurement';
 import { addMeasurement, getAggregatedMeasurements, getLatestMeasurement } from './storage/measurement.store';
 import { getSettings, updateSettings } from './storage/settings.store';
 import 'dotenv/config';
 import cors from 'cors';
+import { rateLimit } from 'express-rate-limit';
 
 const app: Express = express();
 const PORT = Number(process.env.PORT ?? 3000);
 const DEVICE_TIMEOUT_MS = 5 * 60 * 1000;
+
+// Rate limiter for push subscription endpoints
+const pushSubscriptionLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        error: "Too many subscription requests"
+    }
+});
 
 // SSE (Server-Sent Events) clients set
 const clients = new Set<Response>();
@@ -55,6 +75,57 @@ app.get('/api/status', async (req: Request, res: Response) => {
         "lastSeen": latestMeasurement?.timestamp ?? null
     });
 });
+
+// Endpoints for web push notifications
+app.get('/api/push/public-key', (req: Request, res: Response) => {
+    if (!process.env.VAPID_PUBLIC_KEY) {
+        res.status(503).json({
+            "error": "Vapid public key not configured!"
+        });
+        return;
+    }
+    res.status(200).json({
+        publicKey: process.env.VAPID_PUBLIC_KEY
+    });
+});
+
+app.post('/api/push/subscriptions',
+    pushSubscriptionLimiter,
+    async (req: Request, res: Response) => {
+        const result = pushSubscriptionSchema.safeParse(req.body);
+
+        if (result.success) {
+            await upsertPushSubscription(result.data);
+            res.status(200).json({
+                "message": "Subscription added/updated successfully",
+                "success": true
+            });
+        } else {
+            res.status(400).json({
+                "error": "Invalid subscription data"
+            });
+        }
+    }
+);
+
+app.delete('/api/push/subscriptions',
+    pushSubscriptionLimiter,
+    async (req: Request, res: Response) => {
+        const result = deletePushSubscriptionSchema.safeParse(req.body);
+
+        if (result.success) {
+            await deletePushSubscription(result.data.endpoint, result.data.auth);
+            res.status(200).json({
+                "message": "Subscription deleted successfully",
+                "success": true
+            });
+        } else {
+            res.status(400).json({
+                "error": "Invalid subscription data"
+            });
+        }
+    }
+);
 
 // Endpoint to get the current settings
 app.get('/api/settings', async (req: Request, res: Response) => {
