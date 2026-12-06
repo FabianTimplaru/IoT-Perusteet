@@ -1,0 +1,25 @@
+:root {
+    --bg: #F5F8F3;
+    --surface: #FFFFFF;
+    --primary: #397B4E;
+    --text: #293B32;
+    --humidity: #438AC1;
+    --temperature: #D18447;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: system-ui, sans-serif;
+}
+
+button,
+input,
+select {
+    font: inherit;
+}
