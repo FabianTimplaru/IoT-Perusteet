@@ -1,21 +1,30 @@
 import express, { Express, NextFunction, Request, Response } from 'express';
 import { measurementSchema } from './schemas/measurement.schema';
-import type { Measurement } from './types/measurement';
-import { addMeasurement, getAllMeasurements, getLatestMeasurement } from './storage/measurement.store';
-import { getSettings, updateSettings } from './storage/settings.store';
+import { measurementRangeSchema } from './schemas/measurementRange.schema';
 import { settingsSchema } from './schemas/settings.schema';
+import type { Measurement } from './types/measurement';
+import type { PublicMeasurement } from './types/publicMeasurement';
+import { addMeasurement, getAggregatedMeasurements, getLatestMeasurement } from './storage/measurement.store';
+import { getSettings, updateSettings } from './storage/settings.store';
 import 'dotenv/config';
 import cors from 'cors';
 
 const app: Express = express();
 const PORT = Number(process.env.PORT ?? 3000);
+const DEVICE_TIMEOUT_MS = 5 * 60 * 1000;
 
 // SSE (Server-Sent Events) clients set
 const clients = new Set<Response>();
 
 // SSE helper function
 function broadcastMeasurement(measurement: Measurement) {
-    const stringMeasurement = JSON.stringify(measurement);
+    const publicMeasurement: PublicMeasurement = {
+        temperature: measurement.temperature,
+        airHumidity: measurement.airHumidity,
+        moisture: measurement.moisture,
+        timestamp: measurement.timestamp
+    };
+    const stringMeasurement = JSON.stringify(publicMeasurement);
     clients.forEach(client => {
         client.write(`event: measurement\ndata: ${stringMeasurement}\n\n`);
     });
@@ -36,10 +45,14 @@ app.get('/', (req: Request, res: Response) => {
 });
 
 // Endpoint to check the status of the device and sensor
-app.get('/api/status', (req: Request, res: Response) => {
+app.get('/api/status', async (req: Request, res: Response) => {
+    const latestMeasurement = await getLatestMeasurement();
+    const cutoffTime = new Date(Date.now() - DEVICE_TIMEOUT_MS);
     res.json({
         "device": "Pico 2 W",
-        "sensor": "soil-moisture"
+        "sensor": "soil-moisture",
+        "status": latestMeasurement && latestMeasurement.timestamp > cutoffTime ? "online" : "offline",
+        "lastSeen": latestMeasurement?.timestamp ?? null
     });
 });
 
@@ -48,9 +61,16 @@ app.get('/api/settings', async (req: Request, res: Response) => {
     res.status(200).json(await getSettings());
 });
 
-// Endpoint to get all measurements
+// Endpoint to get aggregated measurements for a selected time range
 app.get('/api/measurements', async (req: Request, res: Response) => {
-    res.status(200).json(await getAllMeasurements());
+    const result = measurementRangeSchema.safeParse(req.query.range ?? 'day');
+    if (!result.success) {
+        res.status(400).json({
+            "error": "Invalid measurement range"
+        });
+        return;
+    }
+    res.status(200).json(await getAggregatedMeasurements(result.data));
 });
 
 // Endpoint to get the latest measurement
