@@ -46,7 +46,7 @@ async function periodicReport(): Promise<void> {
     }
 
     const intervalMs =
-        settings.statusNotificationInterval * 10 * 1000;
+        settings.statusNotificationInterval * 60 * 60 * 1000;
     const reportDue = Date.now() - lastStatusNotification >= intervalMs;
     if (!reportDue) {
         return;
