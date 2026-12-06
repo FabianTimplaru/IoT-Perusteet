@@ -4,9 +4,13 @@
 #include "pico/cyw43_arch.h"
 #include "lwip/altcp_tls.h"
 #include "mbedtls/ssl.h"
-#include "test_ca.h"
+#include "backend_ca.h"
 
 static struct altcp_tls_config *tls_config = NULL;
+bool tls_is_initialized(void)
+{
+    return tls_config != NULL;
+}
 
 static struct altcp_tls_config *network_create_tls_config(
     const uint8_t *ca,
@@ -28,7 +32,7 @@ static struct altcp_tls_config *network_create_tls_config(
 bool network_init_tls(void)
 {
     cyw43_arch_lwip_begin();
-    tls_config = network_create_tls_config((const uint8_t *)TEST_CA, sizeof(TEST_CA));
+    tls_config = network_create_tls_config((const uint8_t *)BACKEND_CA, sizeof(BACKEND_CA));
     cyw43_arch_lwip_end();
     return tls_config != NULL;
 }

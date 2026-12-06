@@ -4,45 +4,39 @@
 #include "lwip/tcp.h"
 #include "lwip/pbuf.h"
 #include "backend_config.h"
+#include <stdbool.h>
 
-err_t network_send_http_get(struct altcp_pcb *pcb)
+typedef struct
 {
-    const char request[] = "GET / HTTP/1.1\r\n"
-                           "Host: example.com\r\n"
-                           "Connection: close\r\n"
-                           "\r\n";
+    char status_line[128];
+    size_t status_line_length;
+    int status_code;
+    bool status_parsed;
+} http_response_state_t;
 
-    err_t ret = altcp_write(
-        pcb,
-        request,
-        sizeof(request) - 1,
-        TCP_WRITE_FLAG_COPY);
-    if (ret != ERR_OK)
-    {
-        printf("Request failed!Error: %d\n", ret);
-        return ret;
-    }
+static http_response_state_t response_state = {0};
 
-    return altcp_output(pcb);
-}
 err_t network_send_http_post(
     struct altcp_pcb *pcb,
     const char *hostname,
     const char *json)
 {
-    char request[512];
+    memset(&response_state, 0, sizeof(response_state));
+    char request[1024];
     size_t content_length = strlen(json);
     int request_len = snprintf(
         request,
         sizeof(request),
         "POST /api/measurements HTTP/1.1\r\n"
         "Host: %s\r\n"
+        "Authorization: Bearer %s\r\n"
         "Content-Type: application/json\r\n"
         "Content-Length: %zu\r\n"
         "Connection: close\r\n"
         "\r\n"
         "%s",
         hostname,
+        BACKEND_API_TOKEN,
         content_length,
         json);
 
@@ -96,7 +90,45 @@ err_t http_recv_callback(
     }
     while (current != NULL)
     {
-        printf("%.*s", (int)current->len, (const char *)current->payload);
+        const char *data = (const char *)current->payload;
+        for (size_t i = 0; i < current->len && !response_state.status_parsed; i++)
+        {
+
+            if (response_state.status_line_length < sizeof(response_state.status_line) - 1)
+            {
+
+                response_state.status_line[response_state.status_line_length++] = data[i];
+                if (data[i] == '\n')
+                {
+                    response_state.status_line[response_state.status_line_length] = '\0';
+                    response_state.status_parsed = true;
+                    printf("HTTP Status Line: %s", response_state.status_line);
+                    int parsed = sscanf(
+                        response_state.status_line,
+                        "HTTP/%*s %d",
+                        &response_state.status_code);
+                    if (parsed != 1)
+                    {
+                        printf("Invalid HTTP status line!\n");
+                    }
+                    else if (response_state.status_code == 201)
+                    {
+                        printf("Measurement successfully stored!\n");
+                    }
+                    else
+                    {
+                        printf("HTTP request failed! Status: %d\n", response_state.status_code);
+                    }
+                    break;
+                }
+            }
+            else
+            {
+                response_state.status_parsed = true;
+                printf("HTTP Status Line is too long to parse!\n");
+                break;
+            }
+        }
         current = current->next;
     }
     altcp_recved(pcb, p->tot_len);

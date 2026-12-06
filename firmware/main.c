@@ -11,6 +11,8 @@
 #define ADC_PIN 26
 #define ADC_CHANNEL 0 // GP26 corresponds to ADC channel 0
 
+#define MEASUREMENT_INTERVAL_MS (60 * 1000)
+
 // Forward declarations
 float calculate_moisture(uint16_t adc);
 
@@ -33,9 +35,10 @@ int main(void)
     printf("ViherVahti started!\n");
 
     // Initialize Wi-Fi and TLS
-    if (!network_connect_wifi())
+    while (!network_connect_wifi())
     {
-        return 1;
+        printf("Wi-Fi connection failed! Retrying in 5 seconds...\n");
+        sleep_ms(5000);
     }
 
     bool tls_ready = network_init_tls();
@@ -43,21 +46,19 @@ int main(void)
     // Main measurement loop
     while (true)
     {
-        // Check current network connectivity
-        if (network_is_connected())
-        {
-            printf("Wi-Fi: Connected\n");
-        }
-        else
+        // Check current network connectivity and tls status
+        if (!network_is_connected())
         {
             printf("Wi-Fi: Disconnected\n");
+            if (!network_reconnect_wifi())
+            {
+                printf("Retrying to connect to Wi-Fi...\n");
+                sleep_ms(5000);
+                continue;
+            }
         }
 
-        if (tls_ready)
-        {
-            printf("TLS initialized!\n");
-        }
-        else
+        if (!tls_ready)
         {
             printf("TLS: initialization failed\n");
         }
@@ -109,17 +110,17 @@ int main(void)
             {
                 printf("Cannot send measurement: TLS not ready or Wi-Fi disconnected.\n");
             }
-
-            printf("JSON: %s\n", json);
         }
         else
         {
-            printf("DHT11 read failed!\n");
+            printf("DHT11 read failed! Retrying...\n");
+            sleep_ms(2000);
+            continue;
         }
 
         printf("--------------------\n");
 
-        sleep_ms(2000);
+        sleep_ms(MEASUREMENT_INTERVAL_MS);
     }
     return 0;
 }

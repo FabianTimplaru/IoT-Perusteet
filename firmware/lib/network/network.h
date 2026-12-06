@@ -9,5 +9,6 @@ bool network_init_tls(void);
 bool network_send_measurement(
     const char *hostname,
     const char *json);
+bool network_reconnect_wifi(void);
 
 #endif

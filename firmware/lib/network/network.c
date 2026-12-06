@@ -1,17 +1,24 @@
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+
 #include "network.h"
 #include "http.h"
 #include "tls.h"
 #include "dns.h"
-#include <stdbool.h>
-#include <stdio.h>
+#include "mbedtls/ssl.h"
+
 #include "pico/cyw43_arch.h"
+#include "pico/time.h"
 #include "wifi_config.h"
 #include "lwip/netif.h"
 #include "lwip/dns.h"
 #include "lwip/altcp.h"
 #include "lwip/altcp_tls.h"
-#include "mbedtls/ssl.h"
-#include <string.h>
+
+#define HTTP_TIMEOUT_MS 90000
+
 // ==================================================
 // TLS configuration and module state
 // ==================================================
@@ -20,6 +27,7 @@ typedef struct
     char hostname[256];
     char json[256];
     bool busy;
+    absolute_time_t request_started_at;
 } http_request_state_t;
 
 static http_request_state_t request_state = {0};
@@ -39,6 +47,9 @@ static err_t network_recv_callback(
     struct altcp_pcb *pcb,
     struct pbuf *p,
     err_t err);
+static err_t network_poll_callback(
+    void *arg,
+    struct altcp_pcb *pcb);
 // ==================================================
 // Wi-Fi initialization and connection
 // ==================================================
@@ -77,6 +88,26 @@ bool network_connect_wifi(void)
     }
 
     cyw43_arch_lwip_end();
+    return true;
+}
+
+bool network_reconnect_wifi(void)
+{
+    if (network_is_connected())
+    {
+        return true;
+    }
+    printf("Attempting Wi-Fi reconnection...\n");
+    if (cyw43_arch_wifi_connect_timeout_ms(
+            WIFI_SSID,
+            WIFI_PASSWORD,
+            CYW43_AUTH_WPA2_AES_PSK,
+            30000) != 0)
+    {
+        printf("Wi-Fi reconnection failed!\n");
+        return false;
+    }
+    printf("Wi-Fi reconnected successfully!\n");
     return true;
 }
 
@@ -153,6 +184,10 @@ static err_t tls_connected_callback(
         altcp_abort(pcb);
         return ERR_ABRT;
     }
+
+    request_state.request_started_at = get_absolute_time();
+    altcp_poll(pcb, network_poll_callback, 4);
+
     if (network_send_http_post(pcb, request_state.hostname, request_state.json) != ERR_OK)
     {
         printf("Failed to send HTTP POST request!\n");
@@ -186,6 +221,22 @@ static err_t network_recv_callback(
         request_state.busy = false;
     }
     return result;
+}
+
+static err_t network_poll_callback(
+    void *arg,
+    struct altcp_pcb *pcb)
+{
+    (void)arg;
+    int64_t elapsed_time = absolute_time_diff_us(request_state.request_started_at, get_absolute_time());
+    if (elapsed_time > HTTP_TIMEOUT_MS * 1000LL)
+    {
+        printf("HTTP request timed out!\n");
+        request_state.busy = false;
+        altcp_abort(pcb);
+        return ERR_ABRT;
+    }
+    return ERR_OK;
 }
 // ==================================================
 // HTTP communication
