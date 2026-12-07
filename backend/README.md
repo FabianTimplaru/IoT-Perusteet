@@ -1,388 +1,536 @@
-# Sularin – Backend
+# ViherVahti – Backend
 
-Sularin-projektin backend toimii Raspberry Pi Pico 2 W:n, tietokannan ja verkkokäyttöliittymän välisenä rajapintana. Sen tehtävänä on vastaanottaa anturimittauksia, tarkistaa niiden oikeellisuus, tallentaa mittaushistoria sekä välittää mittaustiedot ja käyttäjän määrittämä mullan kosteuden raja-arvo järjestelmän eri osien välillä.
+## 1. Yleiskuvaus
 
-Backend on toteutettu Node.js:llä, Expressillä ja TypeScriptillä. Tiedot tallennetaan Supabasen PostgreSQL-tietokantaan, ja palvelin on julkaistu Render-pilvipalveluun.
+Backend toimii ViherVahdin keskeisenä tiedonkäsittely-
+ja tallennusjärjestelmänä. Se vastaanottaa mittaustiedot
+Raspberry Pi Pico 2 W -laitteelta, tallentaa ne
+PostgreSQL-tietokantaan ja välittää tiedot
+selainsovellukselle.
 
-**Julkaistu API:** https://sularin-backend.onrender.com
+Backend vastaa myös asetusten hallinnasta,
+mittaushistorian koostamisesta, laitteen tilan
+seurannasta ja push-ilmoitusten lähettämisestä.
 
-## 1. Backendin toteutus
+Backend on toteutettu TypeScriptillä ja Expressillä
+sekä julkaistu Render-pilvipalvelussa.
 
-### 1.1 Käytetyt teknologiat
-
-| Teknologia | Käyttötarkoitus projektissa |
-|---|---|
-| Node.js | JavaScript-palvelinsovelluksen suoritusympäristö |
-| Express | HTTP-palvelin, REST-rajapinnat ja pyyntöjen käsittely |
-| TypeScript | Tietotyyppien määrittely ja tyyppiturvallisuus kehitystyössä |
-| Zod | Vastaanotettujen tietojen validointi suorituksen aikana |
-| pg (node-postgres) | PostgreSQL-tietokantayhteydet ja SQL-kyselyt |
-| dotenv | Ympäristömuuttujien lataaminen kehitysympäristössä |
-| CORS | Selaimesta tehtävien eri originien välisten pyyntöjen hallinta |
-| SSE (Server-Sent Events) | Uusien mittausten reaaliaikainen välittäminen frontendille |
-
-### 1.2 Järjestelmäarkkitehtuuri
-
-```mermaid
-flowchart LR
-    P[Pico 2 W] -->|HTTPS POST: mittaukset| B[Render: Express API]
-    P -->|HTTPS GET: asetukset| B
-    F[Frontend] -->|HTTPS GET ja PATCH| B
-    B -->|SSE: uudet mittaukset| F
-    B <-->|SQL / TLS| D[(Supabase PostgreSQL)]
-```
-
-Kuvassa esitetään järjestelmän tavoitearkkitehtuuri. Backend on julkaistu ja testattu Renderissä. Picon ja frontendin yhteydet julkaistuun palveluun viimeistellään erillisinä integraatiotehtävinä.
-
-Kaikki tietokantatoiminnot kulkevat backendin kautta. Pico ja frontend eivät tarvitse suoraa tietokantayhteyttä tai tietokannan tunnuksia. Ratkaisulla erotetaan anturien toiminta, tietojen käsittely ja käyttöliittymä toisistaan, jolloin järjestelmän osia voidaan kehittää itsenäisesti yhteisen rajapinnan avulla.
-
-### 1.3 Express-palvelin ja REST API
-
-Palvelimen pääasiallinen toiminnallisuus sijaitsee tiedostossa `backend/src/server.ts`. Express käsittelee saapuvat HTTP-pyynnöt niiden metodin ja osoitteen perusteella. REST-rajapinnan avulla voidaan hakea mittauksia ja asetuksia, lähettää uusia mittauksia sekä muuttaa mullan kosteuden raja-arvoa.
-
-Palvelimen toiminnallisuus on jaettu seuraaviin osiin:
-
-| Tiedosto tai hakemisto | Tehtävä |
-|---|---|
-| `src/server.ts` | HTTP-rajapinnat, tunnistautuminen, SSE ja virheenkäsittely |
-| `src/schemas/` | Mittausten ja asetusten Zod-validointisäännöt |
-| `src/types/` | TypeScript-tyyppimääritykset |
-| `src/storage/db.ts` | Tietokantayhteyden muodostaminen ja yhteysallas |
-| `src/storage/measurement.store.ts` | Mittausten tallentaminen ja hakeminen |
-| `src/storage/settings.store.ts` | Asetusten tallentaminen ja hakeminen |
-| `src/scripts/seedMeasurements.ts` | Simuloidun mittaushistorian luominen |
-| `sql/` | Tietokannan rakenteen SQL-migraatiot |
-
-Expressin `express.json()`-väliohjelmisto muuntaa JSON-muotoiset pyynnöt käsiteltävään muotoon. Zod tarkistaa vastaanotettujen tietojen tyypit, pakolliset kentät ja sallitut arvovälit ennen tietokantaan tallentamista. TypeScript täydentää validointia tarkistamalla ohjelmakoodissa käytettävien tietorakenteiden tyypit kehitysvaiheessa.
-
-### 1.4 Mittausten käsittely
-
-Kun Pico lähettää uuden mittauksen POST-pyynnöllä, backend käsittelee sen seuraavasti:
-
-1. Express vastaanottaa JSON-muotoisen mittauspyynnön.
-2. Zod tarkistaa mittaustietojen rakenteen ja arvot.
-3. Backend vertaa pyynnössä olevaa tokenia ympäristömuuttujassa määritettyyn `API_TOKEN`-arvoon.
-4. Hyväksyttyyn mittaukseen lisätään palvelimen muodostama aikaleima.
-5. Mittaus tallennetaan PostgreSQL-tietokantaan.
-6. Tallennettu mittaus välitetään frontendille SSE-tapahtumana.
-7. Picolle palautetaan HTTP-vastaus `201 Created`.
-
-Virheellistä tai luvatonta mittausta ei tallenneta. API-tokenia ei tallenneta mittaustietojen yhteyteen. Backend ei laske anturin kosteusarvoa uudelleen, vaan vastaanottaa Picon laskeman prosenttiarvon ja ADC-raaka-arvon.
+## 2. Järjestelmäarkkitehtuuri
 
 ```mermaid
 flowchart TD
-    A[POST /api/measurements] --> B{Zod-validointi}
-    B -->|Virheellinen| C[400 Bad Request]
-    B -->|Kelvollinen| D{API-token oikein?}
-    D -->|Ei| E[401 Unauthorized]
-    D -->|Kyllä| F[Aikaleiman lisääminen]
-    F --> G[(Tallennus PostgreSQL-tietokantaan)]
-    G --> H[SSE-tapahtuman lähetys]
-    H --> I[201 Created]
+    A[Raspberry Pi Pico 2 W]
+    B[React - Frontend]
+
+    subgraph Render[Render - Backend]
+        C[Express REST API]
+        D[Zod - Validointi]
+        E[Storage - Tietokantakerros]
+        F[SSE - Reaaliaikaiset mittaukset]
+        G[Kastelumuistutukset]
+        H[Tilanneraportit ja laitteen seuranta]
+        I[Web Push - Ilmoituspalvelu]
+
+        C --> D
+        D --> E
+        E --> F
+        E --> G
+        E <--> H
+        G --> I
+        H --> I
+        I <--> E
+    end
+
+    subgraph Supabase[Supabase - PostgreSQL]
+        J[(measurements)]
+        K[(settings)]
+        L[(push_subscriptions)]
+    end
+
+    A -->|HTTPS POST ja API-tunniste| C
+    B <-->|HTTPS REST API| C
+    F -->|SSE| B
+
+    E <--> J
+    E <--> K
+    E <--> L
+
+    I -->|Web Push| M[Selaimen push-palvelu]
+    M --> N[Service Worker]
+    N --> O[Kayttajan ilmoitukset]
 ```
 
-### 1.5 Asetusten hallinta
+## 3. Kansiorakenne
 
-Backend ylläpitää mullan kosteuden alarajaa (`minMoistureThreshold`), jonka perusteella Pico ohjaa LED-varoitusta. Frontend voi hakea nykyisen raja-arvon GET-pyynnöllä ja muuttaa sitä tunnistautumista edellyttävällä PATCH-pyynnöllä.
+```text
+backend/
+├── certs/
+│   └── supabase-ca.crt
+├── sql/
+│   ├── 001_create_measurements.sql
+│   ├── 002_create_settings.sql
+│   └── 003_create_push_subscriptions.sql
+├── src/
+│   ├── schemas/
+│   │   ├── measurement.schema.ts
+│   │   ├── measurementRange.schema.ts
+│   │   ├── pushSubscription.schema.ts
+│   │   └── settings.schema.ts
+│   ├── services/
+│   │   ├── moistureWarning.service.ts
+│   │   ├── notification.service.ts
+│   │   └── statusNotification.service.ts
+│   ├── storage/
+│   │   ├── db.ts
+│   │   ├── db.test.ts
+│   │   ├── measurement.store.ts
+│   │   ├── pushSubscription.store.ts
+│   │   └── settings.store.ts
+│   ├── types/
+│   │   ├── measurement.ts
+│   │   ├── measurementRange.ts
+│   │   ├── notification.ts
+│   │   ├── publicMeasurement.ts
+│   │   ├── pushSubscription.ts
+│   │   └── settings.ts
+│   └── server.ts
+├── .env *
+├── package.json
+├── package-lock.json
+├── tsconfig.json
+└── README.md
+```
 
-Asetuksen sallittu arvoväli on 10–50 %. Backend validoi uuden arvon Zodilla ja tallentaa sen tietokantaan. Pico hakee asetuksen säännöllisesti, jolloin frontendissä tehty muutos voidaan ottaa käyttöön ilman firmwaren uudelleenohjelmointia.
+Tähdellä (*) merkitty ympäristömuuttujatiedosto
+luodaan paikallisesti, eikä sitä tallenneta GitHubiin.
 
-### 1.6 Reaaliaikaiset mittaukset (SSE)
-
-Frontendin reaaliaikainen päivitys on toteutettu Server-Sent Events -tekniikalla. Toisin kuin säännöllisessä polling-toteutuksessa, jossa frontend hakee tietoja toistuvasti, SSE-yhteys pidetään avoimena ja backend lähettää uuden tapahtuman aina onnistuneen mittaustallennuksen jälkeen.
-
-Palvelin ylläpitää aktiivisten SSE-yhteyksien joukkoa (`Set<Response>`). Uusi mittaus muunnetaan JSON-muotoon ja lähetetään kaikille yhteydessä oleville asiakkaille `measurement`-nimisenä tapahtumana. Sulkeutuneet yhteydet poistetaan joukosta.
-
-SSE vähentää tarpeettomia mittaushistorian hakupyyntöjä. Mittaushistoria haetaan erikseen sivun avautuessa ja tarvittaessa yhteyskatkoksen jälkeen, sillä backend ei toista aikaisempia SSE-tapahtumia automaattisesti.
-
-### 1.7 Tietoturva ja virheenkäsittely
-
-Mittausten lähettämiseen ja asetusten muuttamiseen käytetään erillisiä tunnisteita. Picon mittauspyyntö tunnistetaan `API_TOKEN`-arvolla ja asetusten muuttaminen `SETTINGS_TOKEN`-arvolla, joka välitetään HTTP-pyynnön `Authorization`-otsakkeessa.
-
-Rajapinnan lukutoiminnot ovat julkisia. CORS-asetuksilla määritellään frontendin sallitut originit ympäristömuuttujan `ALLOWED_ORIGINS` avulla. CORS rajoittaa selaimessa suoritettavan JavaScriptin pääsyä rajapinnan vastauksiin, mutta ei korvaa tunnistautumista.
-
-Salaiset tunnisteet ja tietokannan yhteystiedot säilytetään ympäristömuuttujissa, ei julkisessa lähdekoodissa. Virheelliset pyynnöt hylätään asianmukaisilla HTTP-tilakoodeilla. Keskitetty Express-virheenkäsittely palauttaa yleisen virheilmoituksen ja kirjaa tarkemmat palvelinvirheet lokiin.
-
-## 2. PostgreSQL-tietokanta ja Supabase
-
-### 2.1 Tietokantaratkaisun valinta
-
-Backendin ensimmäisessä versiossa mittaukset ja asetukset säilytettiin palvelimen keskusmuistissa. Tämä soveltui rajapinnan kehittämiseen ja testaamiseen, mutta palvelimen uudelleenkäynnistyessä tiedot katosivat.
-
-Pysyvä tallennus toteutettiin PostgreSQL-relaatiotietokannalla, joka sijaitsee Supabasen pilvipalvelussa. Näin mittaushistoria ja käyttäjän asetukset säilyvät palvelimen uudelleenkäynnistyksissä ja uusissa julkaisuissa. Tietokanta on erillään Renderissä suoritettavasta palvelinsovelluksesta.
-
-### 2.2 Tietokantayhteyden toteutus
-
-Express yhdistetään PostgreSQL-tietokantaan `pg`-kirjaston avulla. Yhteys muodostetaan tiedostossa `src/storage/db.ts` käyttämällä ympäristömuuttujaa `DATABASE_URL`, joka sisältää Supabasen tietokannan yhteysosoitteen ja tarvittavat tunnistautumistiedot.
-
-Tietokantayhteyksiä hallitaan yhteysaltaalla (`Pool`), jonka enimmäiskoko on viisi yhteyttä. Yhteysallas mahdollistaa olemassa olevien yhteyksien uudelleenkäytön sen sijaan, että jokaiselle HTTP-pyynnölle muodostettaisiin erillinen uusi tietokantayhteys.
-
-Tietokantaliikenne suojataan TLS-salauksella. Supabasen CA-sertifikaatti on tallennettu tiedostoon `backend/certs/supabase-ca.crt`, ja tietokantayhteys on määritetty tarkistamaan palvelimen sertifikaatti (`rejectUnauthorized: true`).
-
-Tietokantatoiminnot on erotettu omiin storage-tiedostoihinsa. Express-rajapinnat kutsuvat niiden funktioita, jotka suorittavat tarvittavat SQL-kyselyt. Mittausten lisäämisessä ja asetusten päivittämisessä käytetään parametrisoituja SQL-kyselyitä, jolloin käyttäjän antamia arvoja ei liitetä suoraan SQL-lauseisiin.
-
-### 2.3 Tietokannan rakenne
-
-Tietokanta koostuu kahdesta taulusta. Rakenne on määritelty versionhallintaan tallennetuissa SQL-migraatioissa:
-
-| Migraatio | Sisältö |
+| Kansio | Käyttötarkoitus |
 |---|---|
-| `001_create_measurements.sql` | Mittaustaulu ja aikaleimaindeksi |
-| `002_create_settings.sql` | Asetustaulu ja oletusasetus |
-| `003_add_simulation_flag.sql` | Simuloitujen mittausten tunniste |
+| certs | Tietokantayhteyden CA-varmenne |
+| sql | Tietokantataulujen luonti |
+| schemas | Rajapinnan syötteiden validointi |
+| services | Ilmoitukset ja laitteen seuranta |
+| storage | Tietokantayhteys ja SQL-kyselyt |
+| types | TypeScript-tietotyypit |
 
-**measurements**
+## 4. Käytetyt teknologiat
 
-| Sarake | Tietotyyppi | Kuvaus |
+| Teknologia | Käyttötarkoitus |
+|---|---|
+| Node.js | JavaScript-ajoympäristö |
+| TypeScript | Tyypitetty ohjelmointikieli |
+| Express | HTTP-palvelin ja REST API |
+| Zod | Syötteiden validointi |
+| PostgreSQL | Relaatiotietokanta |
+| Supabase | Pilvipohjainen PostgreSQL-tietokanta |
+| pg | PostgreSQL-tietokantayhteys |
+| Render | Backendin pilvipalvelu |
+| SSE | Reaaliaikaisten mittausten välittäminen |
+| Web Push | Selaimen push-ilmoitukset |
+| VAPID | Push-palvelimen tunnistaminen |
+| CORS | Selaimen rajapintakäytön rajoittaminen |
+| express-rate-limit | Ilmoitustilauspyyntöjen rajoittaminen |
+| dotenv | Ympäristömuuttujien lataaminen |
+
+## 5. Tietokanta
+
+Mittaukset, sovelluksen asetukset ja push-ilmoitusten
+tilaukset tallennetaan Supabasen PostgreSQL-tietokantaan.
+
+Tietokantayhteys muodostetaan pg-kirjastolla
+salatun TLS-yhteyden kautta. Palvelimen varmenne
+tarkistetaan CA-varmenteen avulla.
+
+### Tietokantarakenne
+
+```mermaid
+erDiagram
+    measurements {
+        bigint id PK
+        double temperature
+        double air_humidity
+        integer raw_adc
+        double moisture
+        timestamptz timestamp
+    }
+
+    settings {
+        integer id PK
+        double min_moisture_threshold
+        boolean moisture_warning_enabled
+        boolean status_notification_enabled
+        integer status_notification_interval
+    }
+
+    push_subscriptions {
+        text endpoint PK
+        text p256dh
+        text auth
+        timestamptz created_at
+    }
+```
+
+Taulut ovat itsenäisiä, eikä niiden välillä
+tarvita vierasavaimia.
+
+### Mittaukset
+
+measurements-taulu sisältää kaikki laitteen
+lähettämät mittaustiedot.
+
+| Kenttä | Tietotyyppi | Arvoalue |
 |---|---|---|
-| `id` | BIGINT | Automaattisesti muodostettava pääavain |
-| `temp` | DOUBLE PRECISION | Lämpötila, 0–50 °C |
-| `air_humidity` | DOUBLE PRECISION | Suhteellinen ilmankosteus, 0–100 % |
-| `soil_moisture_adc` | INTEGER | ADC-raaka-arvo, 0–4095 |
-| `soil_moisture_percent` | DOUBLE PRECISION | Mullan kosteus, 0–100 % |
-| `timestamp` | TIMESTAMPTZ | Mittauksen aikaleima |
-| `is_simulated` | BOOLEAN | Simulaatiotunniste, oletusarvo `false` |
+| id | BIGINT | Automaattinen tunniste |
+| temperature | DOUBLE PRECISION | 0–50 °C |
+| air_humidity | DOUBLE PRECISION | 0–100 % |
+| raw_adc | INTEGER | 0–4095 |
+| moisture | DOUBLE PRECISION | 0–100 % |
+| timestamp | TIMESTAMPTZ | Mittauksen aikaleima |
 
-Mittaustaulun aikaleimalle on luotu indeksi nopeuttamaan aikajärjestykseen perustuvia hakuja. Mittausten arvovälejä rajoitetaan myös tietokannan `CHECK`-ehdoilla, joten virheellisiä mittausarvoja voidaan estää sekä sovellus- että tietokantatasolla.
+Aikaleima muodostetaan backendissä mittauksen
+vastaanottamisen yhteydessä.
 
-**settings**
+Aikaleimakentälle on luotu indeksi
+mittaushistorian hakujen nopeuttamiseksi.
 
-| Sarake | Tietotyyppi | Kuvaus |
+### Asetukset
+
+settings-taulu sisältää yhden kaikille käyttäjille
+yhteisen asetusrivin.
+
+| Asetus | Oletusarvo | Sallitut arvot |
 |---|---|---|
-| `id` | INTEGER | Pääavain, ainoa sallittu arvo on 1 |
-| `min_moisture_threshold` | DOUBLE PRECISION | Kosteuden alaraja, 10–50 %, oletus 30 % |
+| minMoistureThreshold | 30 % | 10–50 % |
+| moistureWarningEnabled | false | true / false |
+| statusNotificationEnabled | false | true / false |
+| statusNotificationInterval | 6 h | 1, 6, 12, 24 h |
 
-Asetustaulussa on yksi asetusrivi. Raja-arvon muuttuessa olemassa oleva rivi päivitetään uuden rivin lisäämisen sijaan. Molemmissa tauluissa on otettu käyttöön PostgreSQL:n rivitason tietoturva (Row Level Security).
+### Push-ilmoitusten tilaukset
 
-### 2.4 Simuloitu mittaushistoria
+push_subscriptions-taulu sisältää selainten
+push-palveluiden osoitteet sekä ilmoitusten
+lähettämiseen tarvittavat salausavaimet.
 
-Frontendin ja kaavioiden testaamista varten toteutettiin TypeScript-pohjainen simulaatioskripti. Skripti muodostaa noin 90 päivän mittaushistorian viiden minuutin mittausvälillä eli 25 920 mittausta. Simulaatiossa mallinnetaan lämpötilan ja ilmankosteuden vaihtelua, mullan kuivumista, kastelutapahtumia sekä anturin mittauskohinaa. ADC-arvo muodostetaan firmwaren kalibrointimallin perusteella.
+Jokaisella selaimen ilmoitustilauksella on
+oma yksilöllinen endpoint-osoite.
 
-Simuloidut mittaukset merkitään tietokannassa arvolla `is_simulated = true`. Picon kautta saapuvissa mittauksissa käytetään oletusarvoa `false`. Rajapinnassa tieto palautetaan kentässä `isSimulated`.
+## 6. REST API
 
-Skripti voi esikatsella dataa tallentamatta sitä. Tallennus tapahtuu erikseen aktivoitavassa tilassa, jossa tietokannasta poistetaan vain aikaisemmat simuloidut mittaukset. Uusi simulaatiodata lisätään erissä yhden tietokantatransaktion sisällä. Oikeat mittaukset säilyvät, eikä ID-sekvenssiä nollata. Simulaatiota ei ajeta automaattisesti backendin julkaisun yhteydessä.
+Julkaistun backendin osoite:
 
-## 3. Backendin julkaisu Render-pilvipalveluun
+https://viher-vahti-backend.onrender.com
 
-### 3.1 Julkaisuratkaisu
+| Metodi | Rajapinta | Käyttötarkoitus |
+|---|---|---|
+| GET | / | Palvelimen toiminnan tarkistus |
+| GET | /api/status | Mittalaitteen tila |
+| GET | /api/measurements | Koostettu mittaushistoria |
+| GET | /api/measurements/latest | Viimeisin mittaus |
+| GET | /api/measurements/stream | Reaaliaikainen SSE-yhteys |
+| POST | /api/measurements | Uuden mittauksen vastaanotto |
+| GET | /api/settings | Nykyiset asetukset |
+| PATCH | /api/settings | Asetusten päivittäminen |
+| GET | /api/push/public-key | Julkinen VAPID-avain |
+| POST | /api/push/subscriptions | Ilmoitustilauksen tallentaminen |
+| DELETE | /api/push/subscriptions | Ilmoitustilauksen poistaminen |
 
-Backend julkaistiin Renderin Web Service -palveluna, jotta rajapinta olisi käytettävissä internetin kautta ilman jatkuvasti käynnissä olevaa kehittäjän tietokonetta. Ratkaisu mahdollistaa Picon ja frontendin kehittämisen ja testaamisen eri verkoista yhteisen HTTPS-rajapinnan kautta.
+Mittausten lähettäminen edellyttää API_TOKEN-tunnistetta.
 
-Render yhdistettiin projektin GitHub-repositorioon ja sen `main`-haaraan. Koska repositorio sisältää backendin lisäksi firmwaren ja frontendin, palvelun juurihakemistoksi määritettiin `backend/`. Palvelu sijaitsee Frankfurtin alueella ja käyttää Renderin ilmaista palvelutasoa.
+Mullankosteuden raja-arvon muuttaminen edellyttää
+SETTINGS_TOKEN-tunnistetta. Muut asetukset voidaan
+päivittää ilman salasanaa.
 
-### 3.2 Julkaisuasetukset
+### Mittauksen vastaanottaminen
 
-Renderissä luotiin **New → Web Service** -toiminnolla Node.js-palvelu, johon yhdistettiin GitHub-repositorio `FabianTimplaru/Sularin-projekti`.
+```mermaid
+sequenceDiagram
+    participant P as Pico 2 W
+    participant B as Backend
+    participant D as PostgreSQL
+    participant F as Frontend
 
-| Asetus | Käytetty arvo |
+    P->>B: HTTPS POST /api/measurements
+    B->>B: API-tunnisteen tarkistus
+    B->>B: JSON-validointi (Zod)
+    B->>B: Aikaleiman muodostaminen
+    B->>D: INSERT measurement
+    D-->>B: Tallennus onnistui
+    B-->>F: SSE measurement
+    B->>B: Kastelumuistutuksen tarkistus (asynkroninen)
+    B-->>P: HTTP 201 Created
+```
+
+Esimerkki vastaanotettavasta mittauksesta:
+
+```json
+{
+    "temperature": 25,
+    "airHumidity": 30,
+    "rawAdc": 2565,
+    "moisture": 35.20
+}
+```
+
+## 7. Mittaushistoria
+
+Mittaushistoria haetaan valitun aikavälin perusteella.
+
+Esimerkiksi:
+
+```text
+GET /api/measurements?range=day
+```
+
+PostgreSQL:n date_bin- ja AVG-funktioiden avulla
+mittaukset ryhmitellään aikaväleittäin ja niistä
+lasketaan keskiarvot.
+
+| Parametri | Aikaväli | Ryhmittelyväli |
+|---|---|---|
+| hour | 1 tunti | 1 minuutti |
+| day | 24 tuntia | 5 minuuttia |
+| week | 7 vuorokautta | 30 minuuttia |
+| month | 30 vuorokautta | 2 tuntia |
+| year | 365 vuorokautta | 1 vuorokausi |
+
+Ryhmittely vähentää frontendille siirrettävän
+mittausaineiston määrää erityisesti pitkillä
+aikaväleillä.
+
+Alkuperäiset mittaukset säilytetään tietokannassa.
+
+## 8. Reaaliaikaisuus ja laitteen tila
+
+### Server-Sent Events (SSE)
+
+Frontend muodostaa jatkuvan HTTP-yhteyden
+/api/measurements/stream-rajapintaan.
+
+Uuden mittauksen tallentamisen jälkeen backend
+lähettää mittauksen kaikille aktiivisille
+SSE-asiakkaille measurement-tapahtumana.
+
+Selain voi päivittää mittausarvot ilman
+sivun uudelleenlataamista tai jatkuvia
+mittausrajapinnan GET-pyyntöjä.
+
+### Laitteen tila
+
+Laitteen tila määritetään viimeisimmän
+tallennetun mittauksen aikaleiman perusteella.
+
+- Online: viimeisin mittaus on alle 5 minuuttia vanha.
+- Offline: mittausta ei ole vastaanotettu viimeisen
+  5 minuutin aikana tai mittauksia ei ole saatavilla.
+
+## 9. Push-ilmoitukset
+
+Ilmoitukset toteutetaan Web Push -tekniikalla.
+Backend lähettää ilmoitukset selainten
+push-palveluille web-push-kirjaston avulla.
+
+Ilmoitusten vastaanottaminen edellyttää,
+että käyttäjä sallii ilmoitukset selaimessaan
+ja tekee ilmoitustilauksen frontendissä.
+
+### Kastelumuistutukset
+
+Jokaisen uuden mittauksen yhteydessä tarkistetaan
+viimeisen viiden minuutin kosteuskeskiarvo.
+
+Jos keskiarvo alittaa asetetun kosteuden
+raja-arvon ja kastelumuistutukset ovat käytössä,
+lähetetään käyttäjille ilmoitus.
+
+Toistuvia ilmoituksia ehkäistään viiden
+prosenttiyksikön hystereesillä.
+
+Esimerkiksi raja-arvon ollessa 30 %:
+
+- Kosteus alle 30 %: kastelumuistutus.
+- Kosteus saavuttaa 35 %: muistutus aktivoituu uudelleen.
+- Kosteus alittaa uudelleen 30 %: uusi kastelumuistutus.
+
+### Tilanneraportit
+
+Käyttäjä voi ottaa käyttöön säännölliset
+tilanneraportit seuraavilla aikaväleillä:
+
+- 1 tunti
+- 6 tuntia
+- 12 tuntia
+- 24 tuntia
+
+Raportti sisältää viimeisimmät lämpötila-,
+ilmankosteus- ja mullankosteusarvot tai
+tiedon laitteen yhteyden katkeamisesta.
+
+### Yhteyden katkeaminen
+
+Backend tarkistaa laitteen aktiivisuuden
+minuutin välein.
+
+Jos viimeisimmästä mittauksesta on kulunut
+vähintään viisi minuuttia, lähetetään
+ilmoitus yhteyden katkeamisesta.
+
+Yhteyskatkoilmoitus toimii riippumatta
+tilanneraporttien asetuksesta.
+
+### Ilmoitustilausten hallinta
+
+Ilmoitustilaukset tallennetaan tietokantaan.
+Vanhentuneet tai virheelliset tilaukset
+poistetaan automaattisesti, jos push-palvelu
+palauttaa HTTP 404- tai 410 -tilakoodin.
+
+## 10. Tietoturva ja virheenkäsittely
+
+Backendin tietoturvaratkaisuihin kuuluvat:
+
+- HTTPS-yhteydet laitteen ja frontendin kanssa.
+- Salattu PostgreSQL-yhteys ja varmenteen tarkistus.
+- Mittausrajapinnan Bearer-token-tunnistus.
+- Salasanalla suojattu kosteuden raja-arvon muuttaminen.
+- Syötteiden validointi Zodilla.
+- Parametrisoidut SQL-kyselyt.
+- Tietokannan CHECK-rajoitteet.
+- Row Level Security kaikissa tietokantatauluissa.
+- Sallitut frontend-origin-osoitteet CORS-asetuksissa.
+- Ilmoitustilausten osoitteiden validointi.
+- Ilmoitustilauspyyntöjen rajoittaminen
+  10 pyyntöön minuutissa.
+- Luottamuksellisten tunnusten säilyttäminen
+  ympäristömuuttujissa.
+
+CORS rajoittaa selaimen pääsyä rajapinnan
+vastauksiin, mutta ei korvaa tunnistautumista.
+
+### HTTP-tilakoodit
+
+| Tilakoodi | Merkitys |
 |---|---|
-| Service name | `sularin-backend` |
-| Language | Node |
-| Branch | `main` |
-| Region | Frankfurt (EU Central) |
-| Root Directory | `backend/` |
-| Build Command | `npm ci --include=dev && npm run build` |
-| Start Command | `npm start` |
-| Instance Type | Free |
+| 200 | Pyyntö onnistui |
+| 201 | Mittaus tallennettiin |
+| 400 | Virheellinen syöte |
+| 401 | Tunnistautuminen epäonnistui |
+| 404 | Mittaustietoa ei löytynyt |
+| 429 | Liian monta pyyntöä |
+| 500 | Palvelimen sisäinen virhe |
+| 503 | Palvelu ei ole käytettävissä |
 
-Build-vaiheessa Render asentaa `package-lock.json`-tiedoston mukaiset riippuvuudet ja kääntää TypeScript-lähdekoodin JavaScriptiksi. Kehitysriippuvuudet sisällytetään asennukseen, koska TypeScript-kääntäjää tarvitaan build-vaiheessa. Start-komento käynnistää käännetyn palvelinsovelluksen (`node dist/server.js`).
+## 11. Käyttöönotto
 
-### 3.3 Ympäristömuuttujat ja verkkoyhteydet
+### Vaatimukset
 
-Renderin Environment-osioon määritettiin seuraavat ympäristömuuttujat:
+- Node.js ja npm
+- Supabase-projekti
+- PostgreSQL-yhteysosoite ja CA-varmenne
+- VAPID-avainpari
 
-| Muuttuja | Käyttötarkoitus |
+### Tietokannan valmistelu
+
+Suorita Supabasen SQL Editorissa seuraavat tiedostot
+järjestyksessä:
+
+1. sql/001_create_measurements.sql
+2. sql/002_create_settings.sql
+3. sql/003_create_push_subscriptions.sql
+
+Korvaa tarvittaessa certs/supabase-ca.crt oman
+Supabase-projektin CA-varmenteella.
+
+### Riippuvuuksien asentaminen
+
+Suorita backend-kansiossa:
+
+```bash
+npm ci
+```
+
+### Ympäristömuuttujat
+
+Luo backend-kansioon .env-tiedosto.
+
+```env
+PORT=3000
+
+DATABASE_URL=OMA_POSTGRESQL_YHTEYSOSOITE
+
+API_TOKEN=OMA_API_TOKEN
+SETTINGS_TOKEN=OMA_ASETUSTEN_SALASANA
+
+ALLOWED_ORIGINS=http://localhost:5173,https://fabiantimplaru.github.io
+
+VAPID_PUBLIC_KEY=OMA_JULKINEN_AVAIN
+VAPID_PRIVATE_KEY=OMA_YKSITYINEN_AVAIN
+VAPID_SUBJECT=mailto:oma@sahkoposti.fi
+```
+
+VAPID-avainpari voidaan luoda komennolla:
+
+```bash
+npx web-push generate-vapid-keys
+```
+
+Todellisia tunnuksia, salasanoja tai yksityisiä
+avaimia ei saa tallentaa GitHubiin.
+
+### Paikallinen kehitysympäristö
+
+```bash
+npm run dev
+```
+
+Palvelin toimii oletuksena osoitteessa:
+
+http://localhost:3000
+
+### Tuotantoversion kääntäminen ja käynnistäminen
+
+```bash
+npm run build
+npm start
+```
+
+## 12. Julkaisu Render-pilvipalveluun
+
+Backend julkaistaan Renderin Web Service
+-palveluna GitHub-repositoriosta.
+
+| Asetus | Arvo |
 |---|---|
-| `DATABASE_URL` | Supabasen PostgreSQL-yhteys |
-| `API_TOKEN` | Picon mittauspyyntöjen tunnistaminen |
-| `SETTINGS_TOKEN` | Asetusten muuttamiseen vaadittava tunniste |
-| `ALLOWED_ORIGINS` | Sallitut frontend-origin-osoitteet pilkuilla eroteltuna |
-| `NODE_VERSION` | Palvelussa käytettävän Node.js-version määrittäminen |
+| Branch | main |
+| Root Directory | backend |
+| Runtime | Node.js |
+| Build Command | npm ci --include=dev && npm run build |
+| Start Command | npm start |
 
-Render määrittää itse `PORT`-ympäristömuuttujan. Express lukee portin ympäristömuuttujasta ja kuuntelee kaikkia verkkorajapintoja osoitteessa `0.0.0.0`. Nykyisessä julkaisussa palvelimen sisäinen portti on 10000. Pico ja frontend eivät kuitenkaan käytä tätä porttia, vaan muodostavat yhteyden Renderin julkiseen HTTPS-osoitteeseen portin 443 kautta. Render huolehtii julkisen HTTPS-yhteyden TLS-sertifikaatista.
+Ympäristömuuttujat määritetään Renderin
+Environment-asetuksissa.
 
-### 3.4 Julkaisun toiminnan varmistaminen
+Render muodostaa backendille julkisen
+HTTPS-osoitteen.
 
-Kun palvelu oli määritetty, Render käynnisti build- ja julkaisuprosessin. Onnistunut julkaisu vahvistettiin palvelulokeista ilmoituksella `Your service is live` sekä selaimella avaamalla julkinen API-osoite.
+Frontendin GitHub Pages -julkaisun origin
+lisätään ALLOWED_ORIGINS-ympäristömuuttujaan.
 
-Tietokantayhteys varmistettiin hakemalla tallennetut mittaukset ja asetukset Renderin rajapinnan kautta. Julkaistut POST-, PATCH- ja SSE-rajapinnat testattiin Postmanilla. Palvelu julkaistiin uudelleen ympäristömuuttujien muutoksen jälkeen ja sen toiminta tarkistettiin uudelleen.
+## 13. Rajoitukset
 
-Palvelun päivitykset tehdään GitHubin `main`-haaran kautta. Render voi julkaista muutokset automaattisesti, jos Auto-Deploy on käytössä, tai julkaisu voidaan käynnistää Manual Deploy -toiminnolla. Mittaushistoria ja asetukset sijaitsevat Supabasessa, joten niitä ei tarvitse luoda uudelleen backendin julkaisun yhteydessä.
+- Renderin ilmainen palvelu voi siirtyä lepotilaan.
+- Ilmoitusten ajastukset ja hystereesin tilat
+  säilytetään backendin ajonaikaisessa muistissa.
+- Palvelimen uudelleenkäynnistyminen nollaa
+  ilmoitusten ajastukset ja tilat.
+- Mittaustiedot ja asetukset säilyvät
+  PostgreSQL-tietokannassa.
+- Järjestelmä on suunniteltu yhdelle mittalaitteelle.
+- Sovellus ei sisällä käyttäjätilejä tai
+  käyttäjäkohtaisia ilmoitusasetuksia.
 
-Renderin ilmainen palvelutaso voi siirtyä lepotilaan noin 15 minuutin käyttämättömyyden jälkeen. Ensimmäinen pyyntö lepotilan jälkeen voi viivästyä noin minuutin. Tämä on huomioitava Picon ja frontendin yhteysvirheiden käsittelyssä. Erillistä pysyvää levytilaa ei tarvita, koska pysyvä data sijaitsee Supabasessa.
+## 14. Muut projektin osat
 
-## 4. Julkaistun rajapinnan käyttö ja integraatio
-
-Kaikki järjestelmän osat käyttävät samaa API:n perusosoitetta:
-
-```
-https://sularin-backend.onrender.com
-```
-
-### 4.1 REST-rajapinnat
-
-| Metodi | Polku | Kuvaus | Tunnistautuminen |
-|---|---|---|---|
-| GET | `/` | Palvelimen toiminnan tarkistus | Ei |
-| GET | `/api/status` | Palvelimen tilatiedot | Ei |
-| GET | `/api/measurements` | Mittaushistoria aikajärjestyksessä | Ei |
-| GET | `/api/measurements/latest` | Viimeisin mittaus | Ei |
-| GET | `/api/measurements/stream` | Uudet mittaukset SSE-yhteydellä | Ei |
-| POST | `/api/measurements` | Uuden mittauksen tallentaminen | API-token JSON-rungossa |
-| GET | `/api/settings` | Nykyinen kosteuden raja-arvo | Ei |
-| PATCH | `/api/settings` | Kosteuden raja-arvon muuttaminen | Bearer-token |
-
-`/api/status` kertoo palvelimen vastaavan pyyntöihin, ei Picon todellista yhteystilaa. Viimeisin mittaus voi olla myös simuloitu mittaus. Jos mittauksia ei ole, `/api/measurements/latest` palauttaa HTTP-tilakoodin 404.
-
-### 4.2 Firmwaren yhdistäminen Renderiin
-
-Firmwaren tulee käyttää palvelimen DNS-nimeä `sularin-backend.onrender.com` sekä HTTPS-yhteyttä portissa 443. Aikaisempi suoraan IP-osoitteeseen ja porttiin 3000 perustuva toteutus täytyy korvata DNS-nimenselvityksellä ja TLS-yhteydellä. TLS-yhteydessä tulee tarkistaa palvelimen sertifikaatti ja palvelinnimi. Pelkkä palvelimen osoitteen vaihtaminen ei riitä, sillä nykyinen firmware käyttää tavallista TCP/HTTP-yhteyttä.
-
-**Mittauksen lähettäminen**
-
-- Metodi: `POST`
-- Osoite: `https://sularin-backend.onrender.com/api/measurements`
-- Otsake: `Content-Type: application/json`
-
-```json
-{
-  "token": "OMA_API_TOKEN",
-  "temp": 23.5,
-  "airHumidity": 40,
-  "soilMoisture_adc": 2500,
-  "soilMoisture_percent": 65
-}
-```
-
-| Kenttä | Sallittu arvo |
-|---|---|
-| `token` | Ei-tyhjä merkkijono, vastaa backendin `API_TOKEN`-arvoa |
-| `temp` | Lämpötila 0–50 °C |
-| `airHumidity` | Ilmankosteus 0–100 % |
-| `soilMoisture_adc` | Kokonaisluku 0–4095 |
-| `soilMoisture_percent` | Mullan kosteus 0–100 % |
-
-Kaikki kentät ovat pakollisia. Backend muodostaa aikaleiman ja tietokanta merkitsee mittauksen ei-simuloiduksi. Firmware ei lähetä `timestamp`- tai `isSimulated`-kenttiä.
-
-Onnistuneen tallennuksen vastaus (`201 Created`):
-
-```json
-{
-  "message": "Measurements received",
-  "success": true
-}
-```
-
-**Asetusten hakeminen**
-
-- Metodi: `GET`
-- Osoite: `https://sularin-backend.onrender.com/api/settings`
-- Tunnistautumista ei tarvita.
-
-Esimerkkivastaus (`200 OK`):
-
-```json
-{
-  "minMoistureThreshold": 30
-}
-```
-
-Pico hakee asetuksen säännöllisesti ja päivittää LED-varoituksen käyttämän raja-arvon. Mittausten keskiarvot on nykyisessä firmwaressa suunniteltu lähetettäviksi noin 10 minuutin välein. Epäonnistuneet anturilukemat on jätettävä pois keskiarvoista tai mittauksen lähetys on estettävä, jos vaadittua kelvollista anturidataa ei ole. Yhteyskatkoissa tulee säilyttää viimeisin kelvollinen raja-arvo ja yrittää yhteyttä uudelleen. Onnistuminen todetaan HTTP-vastauksesta, ei pelkästä TCP-yhteydestä.
-
-Mittauspyyntöjen token toimitetaan firmwaresta vastaavalle henkilölle erikseen. Se määritetään `firmware/wifi_config.h`-tiedostossa muuttujalla `API_KEY`. Salaisuuksia sisältävää tiedostoa ei lisätä GitHubiin.
-
-### 4.3 Frontendin yhdistäminen Renderiin
-
-Frontendin API-osoitteet määritetään tiedostossa `front/js/script.js`. Kaikki aikaisemmat backend-osoitteet tulee korvata julkaistulla HTTPS-osoitteella. Suositeltavaa on käyttää yhtä yhteistä perusosoitetta:
-
-```js
-const API_URL = 'https://sularin-backend.onrender.com';
-```
-
-Sivun avautuessa frontend hakee mittaushistorian osoitteesta `/api/measurements` ja nykyisen raja-arvon osoitteesta `/api/settings`.
-
-Mittaushistoria palautetaan JSON-taulukkona, jonka yksittäinen mittaus on seuraavassa muodossa:
-
-```json
-{
-  "temp": 23.5,
-  "airHumidity": 40,
-  "soilMoisture_adc": 2500,
-  "soilMoisture_percent": 65,
-  "timestamp": "2026-11-28T12:00:00.000Z",
-  "isSimulated": false
-}
-```
-
-Aikaleima palautetaan ISO 8601 -muodossa. Simuloitua mittaushistoriaa voidaan käyttää kaavioissa, mutta `isSimulated: true` -mittauksia ei saa käyttää laitteen online-tilan määrittämiseen. Laitteen tila arvioidaan viimeisimmän ei-simuloidun mittauksen aikaleiman perusteella. POST-rajapinnan kautta lähetetyt testimittaukset merkitään myös ei-simuloiduiksi, joten ne eivät yksin todista Picon olevan yhteydessä.
-
-**Reaaliaikainen yhteys**
-
-```js
-const eventSource = new EventSource(`${API_URL}/api/measurements/stream`);
-
-eventSource.addEventListener('measurement', (event) => {
-    const measurement = JSON.parse(event.data);
-    // Päivitä mittauskortit ja kaavio.
-});
-```
-
-Frontendin tulee käsitellä yhteyden katkeaminen ja muodostuminen uudelleen sekä synkronoida mittaushistoria niin, etteivät katkoksen aikana tallennetut mittaukset jää puuttumaan eikä samoja mittauksia lisätä kahdesti.
-
-**Raja-arvon muuttaminen**
-
-- Metodi: `PATCH`
-- Osoite: `https://sularin-backend.onrender.com/api/settings`
-
-Pyynnön otsakkeet:
-
-```http
-Content-Type: application/json
-Authorization: Bearer OMA_SETTINGS_TOKEN
-```
-
-Pyynnön JSON-runko:
-
-```json
-{
-  "minMoistureThreshold": 35
-}
-```
-
-Onnistunut pyyntö palauttaa päivitetyn asetuksen ja HTTP-tilakoodin `200 OK`. Sallittu raja-arvo on 10–50 %.
-
-Asetusten muuttamiseen tarvittavaa tokenia voidaan pyytää käyttäjältä käyttöliittymässä. Tokenia ei saa kovakoodata julkiseen JavaScriptiin, HTML-tiedostoihin tai GitHub-repositorioon. Frontend ei tarvitse Picon API-tokenia eikä tietokantatunnuksia.
-
-**Frontendin julkaisu**
-
-Frontend on tarkoitus julkaista GitHub Pages -palveluun. Käytettäessä repositorion omistajan GitHub Pages -osoitetta backendin CORS-asetuksissa sallittava origin on `https://fabiantimplaru.github.io`. Jos julkaisun verkkotunnus vaihtuu, uusi origin lisätään Renderin `ALLOWED_ORIGINS`-ympäristömuuttujaan. Origin ei sisällä repositorion polkua tai sivun nimeä.
-
-### 4.4 HTTP-tilakoodit
-
-| Tilakoodi | Merkitys projektin rajapinnassa |
-|---|---|
-| 200 OK | Tietojen haku tai asetusten päivittäminen onnistui |
-| 201 Created | Uusi mittaus tallennettiin |
-| 400 Bad Request | Virheellinen tai puutteellinen pyyntö, esimerkiksi puuttuva mittauskenttä |
-| 401 Unauthorized | Väärä mittaustoken tai puuttuva/väärä asetustoken |
-| 404 Not Found | Esimerkiksi viimeisintä mittausta ei ole saatavilla |
-| 500 Internal Server Error | Palvelimen sisäinen virhe, esimerkiksi tietokantatoiminnon epäonnistuminen |
-
-## 5. Testaus ja toteutuksen tila
-
-Backendin toiminta on testattu kehityksen aikana ja julkaisun jälkeen Postmanilla. Testauksessa on tarkistettu mittausten hakeminen ja tallentaminen, asetusten muuttaminen, Zod-validointi, tokenien tarkistaminen, CORS, SSE-tapahtumat sekä tietokantayhteyden toiminta. Render-julkaisu ja uudelleenjulkaisu on todettu toimiviksi.
-
-Backendin rajapinta on käytettävissä osoitteessa https://sularin-backend.onrender.com. Jäljellä olevat järjestelmätason tehtävät ovat Picon DNS- ja HTTPS-yhteyden toteuttaminen, anturimittausten varmistaminen, frontendin API-yhteyksien ja asetusten tunnistautumisen viimeistely, GitHub Pages -julkaisu sekä koko järjestelmän yhteistoiminnan testaus.
-
-## Lähteet ja tekninen dokumentaatio
-
-- [Express](https://expressjs.com/)
-- [TypeScript](https://www.typescriptlang.org/docs/)
-- [Zod](https://zod.dev/)
-- [node-postgres](https://node-postgres.com/)
-- [Supabase – PostgreSQL-yhteydet](https://supabase.com/docs/guides/database/connecting-to-postgres)
-- [PostgreSQL](https://www.postgresql.org/docs/)
-- [Render – Web Services](https://render.com/docs/web-services)
-- [Render – Deploys](https://render.com/docs/deploys)
-- [Render – Free Services](https://render.com/docs/free)
-- [MDN – Server-sent events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events)
+- [Laiteohjelmisto](../firmware/README.md)
+- [Anturin kalibrointi](../calibration/README.md)
+- [Frontend](../frontend/README.md)
+- [Projektin yleiskuvaus](../README.md)
