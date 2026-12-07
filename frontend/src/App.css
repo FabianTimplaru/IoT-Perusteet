@@ -295,3 +295,51 @@
     padding: 12px;
     font-size: 14px;
 }
+
+/* Notification controls */
+
+.header-actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+    color: var(--text);
+    border-radius: 8px;
+}
+
+.header-actions button:hover:not(:disabled) {
+    background-color: #e5eee3;
+}
+
+.header-actions button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.notification-button {
+    color: #64748b !important;
+}
+
+.notification-button.active {
+    color: var(--primary) !important;
+    background-color: #e5f2e7;
+}
+
+.notification-info {
+    color: #64748b;
+    font-size: 13px;
+}
+
+.loading-icon {
+    animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+    from {
+        transform: rotate(0deg);
+    }
+
+    to {
+        transform: rotate(360deg);
+    }
+}
