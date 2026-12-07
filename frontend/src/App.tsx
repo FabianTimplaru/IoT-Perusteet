@@ -1,30 +1,47 @@
 import './App.css';
 import PlantMoisture from './components/PlantMoisture';
 import DashboardHeader from './components/DashboardHeader';
-import type { Measurement } from './types/measurement';
 import ClimateMeasurements from './components/ClimateMeasurements';
 import MeasurementHistory from './components/MeasurementHistory';
+import { useMeasurements } from './hooks/useMeasurements';
+import DeviceConnectionStatus from './components/DeviceConnectionStatus';
+
+
 
 function App() {
-  const measurement: Measurement = {
-    moisture: 35,
-    temperature: 25,
-    airHumidity: 27,
-    timestamp: new Date().toISOString()
-  };
+  const {
+    measurement,
+    deviceStatus,
+    loading,
+    error,
+    streamConnected
+  } = useMeasurements();
+
   return (
     <main className="dashboard">
       <DashboardHeader />
+      <DeviceConnectionStatus
+        deviceStatus={deviceStatus}
+        streamConnected={streamConnected}
+      />
+
+      {loading && <p>Ladataan mittaustietoja...</p>}
+
+      {error !== null && <p role="alert">{error}</p>}
 
       <section className="measurement-overview">
-        <PlantMoisture moisture={measurement.moisture} />
+        <PlantMoisture
+          moisture={measurement?.moisture ?? null}
+        />
         <ClimateMeasurements
-          temperature={measurement.temperature}
-          airHumidity={measurement.airHumidity}
+          temperature={measurement?.temperature ?? null}
+          airHumidity={measurement?.airHumidity ?? null}
         />
       </section>
 
-      <MeasurementHistory />
+      <MeasurementHistory
+        latestTimestamp={measurement?.timestamp ?? null}
+      />
     </main>
   );
 }

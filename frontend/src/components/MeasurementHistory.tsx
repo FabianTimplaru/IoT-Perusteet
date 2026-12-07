@@ -6,6 +6,10 @@ import type { MeasurementRange } from '../types/measurementRange';
 import type { MeasurementMetric } from '../types/measurementMetric';
 import type { MetricConfig } from '../types/metricConfig';
 
+type MeasurementHistoryProps = {
+    latestTimestamp: string | null;
+};
+
 const metricConfig: Record<MeasurementMetric, MetricConfig> = {
     moisture: {
         label: 'Mullan kosteus',
@@ -32,7 +36,15 @@ const rangeFormats: Record<MeasurementRange, string> = {
     year: 'MM.yyyy'
 };
 
-export default function MeasurementHistory() {
+const refreshIntervals: Record<MeasurementRange, number> = {
+    hour: 60_000,
+    day: 5 * 60_000,
+    week: 30 * 60_000,
+    month: 2 * 60 * 60_000,
+    year: 24 * 60 * 60_000
+};
+
+export default function MeasurementHistory({ latestTimestamp }: MeasurementHistoryProps) {
     const [measurements, setMeasurements] = useState<Measurement[]>([]);
     const [metric, setMetric] = useState<MeasurementMetric>('moisture');
     const [range, setRange] = useState<MeasurementRange>('day');
@@ -41,6 +53,12 @@ export default function MeasurementHistory() {
 
     const selectedMetric = metricConfig[metric];
     const selectedRange = rangeFormats[range];
+    const refreshKey = latestTimestamp === null
+        ? null
+        : Math.floor(
+            new Date(latestTimestamp).getTime() /
+            refreshIntervals[range]
+        );
     const chartData = [
         [
             { type: 'datetime', label: 'Aika' },
@@ -86,6 +104,7 @@ export default function MeasurementHistory() {
                 const data = await getMeasurements(range);
                 if (!ignore) {
                     setMeasurements(data);
+                    setError(null);
                 }
             } catch {
                 if (!ignore) {
@@ -101,7 +120,7 @@ export default function MeasurementHistory() {
         return () => {
             ignore = true;
         };
-    }, [range]);
+    }, [range, refreshKey]);
 
     return (
         <div className="measurement-history">

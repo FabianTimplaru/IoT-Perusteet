@@ -90,3 +90,50 @@
     border: 1px solid #ccc;
     background-color: var(--surface);
 }
+
+.status-indicator {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+}
+
+.status-indicator.online {
+    background-color: var(--primary);
+}
+
+.status-indicator.offline {
+    background-color: #C14A45;
+}
+
+.status-indicator.unknown {
+    background-color: #929292
+}
+
+.device-status {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+    font-size: 14px;
+}
+
+.status-text {
+    font-weight: 500;
+}
+
+.last-seen {
+    margin-left: auto;
+    color: #64748b;
+    font-size: 13px;
+}
+
+.stream-warning {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    color: #B47A31;
+    font-size: 13px;
+}
