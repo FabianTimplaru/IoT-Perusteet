@@ -50,6 +50,9 @@ export default function MeasurementHistory({ latestTimestamp }: MeasurementHisto
     const [range, setRange] = useState<MeasurementRange>('day');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [isMobile, setIsMobile] = useState(
+        () => window.matchMedia('(max-width: 600px)').matches
+    );
 
     const selectedMetric = metricConfig[metric];
     const selectedRange = rangeFormats[range];
@@ -74,17 +77,17 @@ export default function MeasurementHistory({ latestTimestamp }: MeasurementHisto
         legend: {
             position: "none"
         },
+
         colors: [selectedMetric.color],
         backgroundColor: "transparent",
         lineWidth: 2,
         pointSize: measurements.length > 100 ? 0 : 3,
 
         chartArea: {
-            left: 65,
-            right: 20,
+            left: isMobile ? 35 : 60,
+            right: 12,
             top: 20,
-            bottom: 45,
-            height: "75%"
+            bottom: 40
         },
 
         hAxis: {
@@ -96,18 +99,12 @@ export default function MeasurementHistory({ latestTimestamp }: MeasurementHisto
         },
 
         vAxis: {
-            title: selectedMetric.unit,
+            format: `0.##'${isMobile ? '\n' : ' '}${selectedMetric.unit}'`,
             textPosition: "out",
 
             textStyle: {
                 fontSize: 11,
                 color: "#53675A"
-            },
-
-            titleTextStyle: {
-                fontSize: 12,
-                color: "#53675A",
-                italic: false
             },
 
             viewWindow: metric === 'temperature'
@@ -143,6 +140,20 @@ export default function MeasurementHistory({ latestTimestamp }: MeasurementHisto
             ignore = true;
         };
     }, [range, refreshKey]);
+
+    useEffect(() => {
+        const mediaQuery = window.matchMedia('(max-width: 600px)');
+
+        function handleChange(event: MediaQueryListEvent) {
+            setIsMobile(event.matches);
+        }
+
+        mediaQuery.addEventListener('change', handleChange);
+
+        return () => {
+            mediaQuery.removeEventListener('change', handleChange);
+        };
+    }, []);
 
     return (
         <div className="measurement-history">
