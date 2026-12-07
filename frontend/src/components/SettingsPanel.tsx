@@ -1,21 +1,44 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { X, Save } from 'lucide-react';
+
+import {
+    X,
+    Save,
+    Droplets,
+    Clock,
+    Lock,
+    Settings as SettingsIcon
+} from 'lucide-react';
+
 import type { Settings } from '../types/settings';
-import { getSettings, updateSettings } from '../services/settings.service';
+import {
+    getSettings,
+    updateSettings
+} from '../services/settings.service';
+
 import { ApiError } from '../services/api.service';
 
 type SettingsPanelProps = {
     onClose: () => void;
 };
 
-export default function SettingsPanel({ onClose }: SettingsPanelProps) {
-    const [settings, setSettings] = useState<Settings | null>(null);
+const reportingIntervals = [1, 6, 12, 24] as const;
+
+export default function SettingsPanel({
+    onClose
+}: SettingsPanelProps) {
+
+    const [settings, setSettings] =
+        useState<Settings | null>(null);
+
+    const [originalSettings, setOriginalSettings] =
+        useState<Settings | null>(null);
+
     const [password, setPassword] = useState('');
+    const [passwordRequired, setPasswordRequired] = useState(false);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [success, setSuccess] = useState<string | null>(null);
 
     useEffect(() => {
         let ignore = false;
@@ -26,6 +49,7 @@ export default function SettingsPanel({ onClose }: SettingsPanelProps) {
 
                 if (!ignore) {
                     setSettings(data);
+                    setOriginalSettings(data);
                 }
             } catch {
                 if (!ignore) {
@@ -45,31 +69,69 @@ export default function SettingsPanel({ onClose }: SettingsPanelProps) {
         };
     }, []);
 
-    async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    async function handleSubmit(
+        event: FormEvent<HTMLFormElement>
+    ) {
         event.preventDefault();
 
-        if (!settings || !password || saving) {
+        if (!settings || !originalSettings || saving) {
+            return;
+        }
+
+        const thresholdChanged =
+            settings.minMoistureThreshold !==
+            originalSettings.minMoistureThreshold;
+
+        const settingsChanged =
+            thresholdChanged ||
+            settings.moistureWarningEnabled !==
+            originalSettings.moistureWarningEnabled ||
+            settings.statusNotificationEnabled !==
+            originalSettings.statusNotificationEnabled ||
+            settings.statusNotificationInterval !==
+            originalSettings.statusNotificationInterval;
+
+        if (!settingsChanged) {
+            onClose();
+            return;
+        }
+
+        if (thresholdChanged && !passwordRequired) {
+            setPasswordRequired(true);
+            setError(null);
+            return;
+        }
+
+        if (passwordRequired && !password) {
             return;
         }
 
         setSaving(true);
         setError(null);
-        setSuccess(null);
 
         try {
-            const updatedSettings = await updateSettings(
+            await updateSettings(
                 settings,
-                password
+                passwordRequired ? password : undefined
             );
 
-            setSettings(updatedSettings);
             setPassword('');
-            setSuccess('Asetukset tallennettu onnistuneesti.');
+            onClose();
+
         } catch (err) {
             if (err instanceof ApiError && err.status === 401) {
-                setError('Virheellinen salasana.');
+                if (!passwordRequired) {
+                    setError(
+                        'Raja-arvo on saattanut muuttua. ' +
+                        'Sulje asetukset ja avaa ne uudelleen.'
+                    );
+                } else {
+                    setError('Virheellinen salasana.');
+                }
             } else {
-                setError('Asetusten tallentaminen epäonnistui.');
+                setError(
+                    'Asetusten tallentaminen epäonnistui.'
+                );
             }
         } finally {
             setSaving(false);
@@ -77,9 +139,23 @@ export default function SettingsPanel({ onClose }: SettingsPanelProps) {
     }
 
     return (
-        <section className="settings-panel" id="settings-panel">
+        <section
+            className="settings-panel"
+            id="settings-panel"
+        >
             <div className="settings-header">
-                <h2>Asetukset</h2>
+                <div className="settings-heading">
+                    <SettingsIcon size={28} />
+
+                    <div>
+                        <h2>Asetukset</h2>
+
+                        <p>
+                            Hallitse ViherVahdin toimintaa
+                            ja ilmoituksia.
+                        </p>
+                    </div>
+                </div>
 
                 <button
                     type="button"
@@ -92,34 +168,82 @@ export default function SettingsPanel({ onClose }: SettingsPanelProps) {
                 </button>
             </div>
 
-            <p className="settings-description">
-                Asetukset koskevat kaikkia ViherVahdin käyttäjiä.
-            </p>
+            {loading && (
+                <p className="settings-loading">
+                    Ladataan asetuksia...
+                </p>
+            )}
 
-            {loading && <p>Ladataan asetuksia...</p>}
-
-            {settings !== null && (
+            {settings && (
                 <form
                     className="settings-form"
                     onSubmit={handleSubmit}
-                    onChange={() => setSuccess(null)}
                 >
-                    <fieldset disabled={saving}>
-                        <legend>Kastelumuistutukset</legend>
+                    <div className="settings-grid">
 
-                        <div className="settings-field">
-                            <label htmlFor="moisture-threshold">
-                                Mullan kosteuden alaraja
+                        {/* Watering reminders */}
+
+                        <fieldset
+                            className="settings-card"
+                            disabled={saving || passwordRequired}
+                            aria-label="Kastelumuistutukset"
+                        >
+                            <label className="settings-toggle">
+                                <span className="settings-category">
+                                    <span className="settings-category-icon">
+                                        <Droplets size={23} />
+                                    </span>
+
+                                    <span>
+                                        <strong>
+                                            Kastelumuistutukset
+                                        </strong>
+
+                                        <small>
+                                            Ilmoitus mullan kuivuessa
+                                        </small>
+                                    </span>
+                                </span>
+
+                                <input
+                                    type="checkbox"
+                                    checked={
+                                        settings.moistureWarningEnabled
+                                    }
+                                    onChange={(event) =>
+                                        setSettings({
+                                            ...settings,
+                                            moistureWarningEnabled:
+                                                event.target.checked
+                                        })
+                                    }
+                                />
                             </label>
 
-                            <div className="threshold-control">
+                            <hr className="settings-divider" />
+
+                            <div className="settings-field">
+                                <label htmlFor="moisture-threshold">
+                                    Mullan kosteuden alaraja
+                                </label>
+
+                                <output
+                                    className="threshold-value"
+                                    htmlFor="moisture-threshold"
+                                >
+                                    {settings.minMoistureThreshold} %
+                                </output>
+
                                 <input
                                     id="moisture-threshold"
+                                    className="threshold-slider"
                                     type="range"
                                     min={10}
                                     max={50}
                                     step={1}
-                                    value={settings.minMoistureThreshold}
+                                    value={
+                                        settings.minMoistureThreshold
+                                    }
                                     onChange={(event) =>
                                         setSettings({
                                             ...settings,
@@ -129,113 +253,186 @@ export default function SettingsPanel({ onClose }: SettingsPanelProps) {
                                     }
                                 />
 
-                                <output htmlFor="moisture-threshold">
-                                    {settings.minMoistureThreshold} %
-                                </output>
+                                <div className="threshold-labels">
+                                    <span>10 %</span>
+                                    <span>50 %</span>
+                                </div>
                             </div>
-                        </div>
 
-                        <label className="settings-toggle">
-                            <span>Kastelumuistutukset käytössä</span>
+                            <p className="settings-hint">
+                                Muistutus, kun keskimääräinen
+                                kosteus alittaa raja-arvon.
+                            </p>
+                        </fieldset>
 
-                            <input
-                                type="checkbox"
-                                checked={settings.moistureWarningEnabled}
-                                onChange={(event) =>
-                                    setSettings({
-                                        ...settings,
-                                        moistureWarningEnabled:
-                                            event.target.checked
-                                    })
-                                }
-                            />
-                        </label>
-                    </fieldset>
+                        {/* Periodic reports */}
 
-                    <fieldset disabled={saving}>
-                        <legend>Tilanneraportit</legend>
+                        <fieldset
+                            className="settings-card"
+                            disabled={saving || passwordRequired}
+                            aria-label="Tilanneraportit"
+                        >
+                            <label className="settings-toggle">
+                                <span className="settings-category">
+                                    <span className="settings-category-icon">
+                                        <Clock size={23} />
+                                    </span>
 
-                        <label className="settings-toggle">
-                            <span>Tilanneraportit käytössä</span>
+                                    <span>
+                                        <strong>Tilanneraportit</strong>
 
-                            <input
-                                type="checkbox"
-                                checked={settings.statusNotificationEnabled}
-                                onChange={(event) =>
-                                    setSettings({
-                                        ...settings,
-                                        statusNotificationEnabled:
-                                            event.target.checked
-                                    })
-                                }
-                            />
-                        </label>
+                                        <small>
+                                            Säännöllinen yhteenveto
+                                        </small>
+                                    </span>
+                                </span>
 
-                        <div className="settings-field">
-                            <label htmlFor="notification-interval">
-                                Raportointiväli
+                                <input
+                                    type="checkbox"
+                                    checked={
+                                        settings.statusNotificationEnabled
+                                    }
+                                    onChange={(event) =>
+                                        setSettings({
+                                            ...settings,
+                                            statusNotificationEnabled:
+                                                event.target.checked
+                                        })
+                                    }
+                                />
                             </label>
 
-                            <select
-                                id="notification-interval"
-                                value={settings.statusNotificationInterval}
-                                disabled={!settings.statusNotificationEnabled}
-                                onChange={(event) =>
-                                    setSettings({
-                                        ...settings,
-                                        statusNotificationInterval:
-                                            Number(event.target.value) as
-                                            Settings['statusNotificationInterval']
-                                    })
-                                }
-                            >
-                                <option value={1}>1 tunti</option>
-                                <option value={6}>6 tuntia</option>
-                                <option value={12}>12 tuntia</option>
-                                <option value={24}>24 tuntia</option>
-                            </select>
-                        </div>
-                    </fieldset>
+                            <hr className="settings-divider" />
 
-                    <div className="settings-field">
-                        <label htmlFor="settings-password">
-                            Asetusten salasana
-                        </label>
+                            <div className="settings-field">
+                                <span className="settings-field-label">
+                                    Raportointiväli
+                                </span>
 
-                        <input
-                            id="settings-password"
-                            type="password"
-                            value={password}
-                            placeholder="Syötä salasana"
-                            autoComplete="off"
-                            required
-                            disabled={saving}
-                            onChange={(event) =>
-                                setPassword(event.target.value)
-                            }
-                        />
+                                <div className="interval-buttons">
+                                    {reportingIntervals.map(interval => (
+                                        <button
+                                            key={interval}
+                                            type="button"
+                                            className={
+                                                `interval-button ${settings.statusNotificationInterval
+                                                    === interval
+                                                    ? 'selected'
+                                                    : ''
+                                                }`
+                                            }
+                                            aria-pressed={
+                                                settings.statusNotificationInterval
+                                                === interval
+                                            }
+                                            disabled={
+                                                !settings.statusNotificationEnabled
+                                            }
+                                            onClick={() =>
+                                                setSettings({
+                                                    ...settings,
+                                                    statusNotificationInterval:
+                                                        interval
+                                                })
+                                            }
+                                        >
+                                            {interval} h
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <p className="settings-hint">
+                                Mittausarvot lähetetään valitun
+                                aikavälin mukaisesti.
+                            </p>
+                        </fieldset>
                     </div>
+
+                    {/* Password confirmation */}
+
+                    {passwordRequired && (
+                        <div className="password-confirmation">
+                            <div className="password-heading">
+                                <Lock size={22} />
+                                <strong>
+                                    Vahvista raja-arvon muutos
+                                </strong>
+                            </div>
+
+                            <p className="settings-hint">
+                                Raja-arvon muuttaminen edellyttää
+                                salasanaa.
+                            </p>
+
+                            <div className="settings-field">
+                                <label htmlFor="settings-password">
+                                    Asetusten salasana
+                                </label>
+
+                                <input
+                                    id="settings-password"
+                                    type="password"
+                                    placeholder="Syötä salasana"
+                                    value={password}
+                                    autoComplete="off"
+                                    autoFocus
+                                    required
+                                    disabled={saving}
+                                    onChange={(event) =>
+                                        setPassword(event.target.value)
+                                    }
+                                />
+                            </div>
+
+                            <button
+                                type="button"
+                                className="secondary-button"
+                                disabled={saving}
+                                onClick={() => {
+                                    setPasswordRequired(false);
+                                    setPassword('');
+                                    setError(null);
+                                }}
+                            >
+                                Peruuta
+                            </button>
+                        </div>
+                    )}
+
+                    {error && (
+                        <p className="error-message" role="alert">
+                            {error}
+                        </p>
+                    )}
 
                     <button
                         type="submit"
                         className="primary-button"
-                        disabled={saving || !password}
+                        disabled={
+                            saving ||
+                            (passwordRequired && !password)
+                        }
                     >
-                        <Save size={18} />
-                        {saving ? 'Tallennetaan...' : 'Tallenna asetukset'}
+                        <Save size={19} />
+
+                        {saving
+                            ? 'Tallennetaan...'
+                            : passwordRequired
+                                ? 'Vahvista ja tallenna'
+                                : 'Tallenna asetukset'}
                     </button>
+
+                    <p className="settings-shared-notice">
+                        Asetukset koskevat kaikkia
+                        ViherVahdin käyttäjiä.
+                    </p>
                 </form>
             )}
 
-            {error && (
+            {!settings && error && (
                 <p className="error-message" role="alert">
                     {error}
-                </p>
-            )}
-
-            {success && (
-                <p className="success-message" role="status">
-                    {success}
                 </p>
             )}
         </section>

@@ -20,7 +20,10 @@ export async function getSettings(): Promise<Settings> {
     return settings;
 }
 
-export async function updateSettings(newSettings: Settings): Promise<void> {
+export async function updateSettings(
+    newSettings: Settings,
+    authorized: boolean
+): Promise<boolean> {
     const result = await pool.query(`
         UPDATE settings
         SET min_moisture_threshold = $1,
@@ -28,15 +31,19 @@ export async function updateSettings(newSettings: Settings): Promise<void> {
             status_notification_enabled = $3,
             status_notification_interval = $4
         WHERE id = 1
+        AND (
+            $5::boolean = true
+            OR min_moisture_threshold = $1
+        )
         `,
         [
             newSettings.minMoistureThreshold,
             newSettings.moistureWarningEnabled,
             newSettings.statusNotificationEnabled,
-            newSettings.statusNotificationInterval
+            newSettings.statusNotificationInterval,
+            authorized
         ]
     );
-    if (result.rowCount !== 1) {
-        throw new Error("Failed to update settings");
-    }
+
+    return result.rowCount === 1;
 }

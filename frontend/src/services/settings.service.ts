@@ -5,13 +5,21 @@ export function getSettings(): Promise<Settings> {
     return apiFetch<Settings>('/api/settings');
 }
 
-export function updateSettings(settings: Settings, password: string): Promise<Settings> {
+export function updateSettings(
+    settings: Settings,
+    password?: string
+): Promise<Settings> {
+    const headers: Record<string, string> = {
+        'Content-Type': 'application/json'
+    };
+
+    if (password) {
+        headers.Authorization = `Bearer ${password}`;
+    }
+
     return apiFetch<Settings>('/api/settings', {
         method: 'PATCH',
-        headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${password}`
-        },
-        body: JSON.stringify(settings),
+        headers,
+        body: JSON.stringify(settings)
     });
 }

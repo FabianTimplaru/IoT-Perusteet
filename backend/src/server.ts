@@ -219,25 +219,35 @@ app.post('/api/measurements', async (req: Request, res: Response) => {
 // We use zod to validate the incoming data against the settingsSchema
 app.patch('/api/settings', async (req: Request, res: Response) => {
     const authHeader = req.get("Authorization");
-    const expectedAuth = `Bearer ${process.env.SETTINGS_TOKEN}`;
 
-    if (authHeader !== expectedAuth) {
-        res.status(401).json({
-            "error": "Unauthorized access"
+    const authorized =
+        Boolean(process.env.SETTINGS_TOKEN) &&
+        authHeader === `Bearer ${process.env.SETTINGS_TOKEN}`;
+
+    const result = settingsSchema.safeParse(req.body);
+
+    if (!result.success) {
+        res.status(400).json({
+            error: "Invalid settings"
         });
         return;
     }
 
-    const result = settingsSchema.safeParse(req.body);
+    const updated = await updateSettings(
+        result.data,
+        authorized
+    );
 
-    if (result.success) {
-        await updateSettings(result.data);
-        res.status(200).json(await getSettings());
-    } else {
-        res.status(400).json({
-            "error": "Invalid settings"
+    if (!updated) {
+        res.status(authorized ? 500 : 401).json({
+            error: authorized
+                ? "Failed to update settings"
+                : "Unauthorized threshold change"
         });
+        return;
     }
+
+    res.status(200).json(await getSettings());
 });
 
 // Error handling middleware

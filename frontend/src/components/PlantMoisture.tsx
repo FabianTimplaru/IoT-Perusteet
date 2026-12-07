@@ -5,6 +5,8 @@ type PlantMoistureProps = {
 export default function PlantMoisture({ moisture }: PlantMoistureProps) {
     const moistureLevel = Math.min(100, Math.max(0, moisture ?? 0));
     const fillHeight = (moistureLevel / 100) * 84.5;
+    const fillY = 226.5 - fillHeight;
+    const moistureText = moisture !== null ? `${moisture.toFixed(1)}%` : '—';
 
     return (
         <div className="plant-moisture">
@@ -17,11 +19,19 @@ export default function PlantMoisture({ moisture }: PlantMoistureProps) {
                         : `Mullan kosteus ${moisture.toFixed(1)} prosenttia`
                 }
             >
-
-                {/* Flowerpot clipping area */}
                 <defs>
                     <clipPath id="potClip">
                         <path d="M29 142 L44 218 Q100 235 156 218 L171 142 Z" />
+                    </clipPath>
+
+                    {/* Used to recolor the percentage text based on fill level */}
+                    <clipPath id="textFillClip">
+                        <rect
+                            x="0"
+                            y={fillY}
+                            width="200"
+                            height={fillHeight}
+                        />
                     </clipPath>
                 </defs>
 
@@ -78,7 +88,7 @@ export default function PlantMoisture({ moisture }: PlantMoistureProps) {
                 {/* Dynamic moisture fill */}
                 <rect
                     x={20}
-                    y={226.5 - fillHeight}
+                    y={fillY}
                     width={160}
                     height={fillHeight}
                     fill="#926A4C"
@@ -95,29 +105,32 @@ export default function PlantMoisture({ moisture }: PlantMoistureProps) {
                     fill="#B98A63"
                 />
 
-                {/* Percentage background */}
-                <rect
-                    x={56}
-                    y={157}
-                    width={88}
-                    height={43}
-                    rx={9}
-                    fill="#FFF9EF"
-                />
-
-                {/* Moisture percentage */}
+                {/* Base text: dark when on dry/light area */}
                 <text
                     x={100}
-                    y={185}
+                    y={187}
                     textAnchor="middle"
-                    fontSize={23}
-                    fontWeight="bold"
-                    fill="#704C33"
+                    fontSize={24}
+                    fontWeight="800"
+                    fill="#7A5438"
                 >
-                    {moisture !== null ? `${moisture.toFixed(1)}%` : '—'}
+                    {moistureText}
                 </text>
 
+                {/* Overlay text: light when fill rises behind it */}
+                <text
+                    x={100}
+                    y={187}
+                    textAnchor="middle"
+                    fontSize={24}
+                    fontWeight="800"
+                    fill="#F6E9D8"
+                    clipPath="url(#textFillClip)"
+                >
+                    {moistureText}
+                </text>
             </svg>
+
             <p>Mullan kosteus</p>
         </div>
     );

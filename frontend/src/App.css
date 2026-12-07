@@ -7,6 +7,19 @@
     padding: 32px 24px;
 }
 
+.header-brand h1,
+.measurement-label,
+.plant-moisture p,
+.measurement-history h2,
+.settings-heading h2,
+.settings-category strong,
+.settings-field label,
+.settings-field-label,
+.status-text,
+.last-seen {
+    font-family: var(--display-font);
+}
+
 .measurement-overview,
 .measurement-history,
 .settings-panel {
@@ -183,7 +196,7 @@
     padding: 20px;
     border: 1px solid var(--border);
     border-radius: 16px;
-    background-color: #FAFCF9;
+    background-color: #E5ECE2;
 }
 
 .measurement svg {
@@ -198,8 +211,9 @@
     grid-column: 2;
     grid-row: 1;
     color: var(--muted);
-    font-size: 14px;
-    font-weight: 500;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.2px;
 }
 
 .measurement span:last-child {
@@ -623,5 +637,283 @@
     *::after {
         animation: none !important;
         transition: none !important;
+    }
+}
+
+/* Redesigned settings panel */
+
+.settings-panel {
+    padding: 0;
+    overflow: hidden;
+}
+
+.settings-header {
+    background-color: var(--primary);
+    color: white;
+    padding: 24px;
+    gap: 16px;
+}
+
+.settings-heading {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.settings-heading>svg {
+    flex-shrink: 0;
+}
+
+.settings-heading h2 {
+    font-size: 24px;
+    color: white;
+}
+
+.settings-heading p {
+    margin: 4px 0 0;
+    font-size: 13px;
+    color: #DFEBDD;
+}
+
+.settings-header .icon-button {
+    background-color: rgba(255, 255, 255, 0.1);
+    border-color: rgba(255, 255, 255, 0.2);
+    color: white;
+    flex-shrink: 0;
+}
+
+.settings-header .icon-button:hover:not(:disabled) {
+    background-color: rgba(255, 255, 255, 0.2);
+    color: white;
+}
+
+.settings-form {
+    padding: 24px;
+    gap: 20px;
+}
+
+/* Two-column settings layout */
+
+.settings-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+}
+
+.settings-form .settings-card {
+    background-color: #E5ECE2;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 20px;
+    gap: 18px;
+}
+
+.settings-category {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.settings-category-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background-color: var(--primary);
+    color: white;
+    flex-shrink: 0;
+}
+
+.settings-category strong {
+    display: block;
+    font-size: 15px;
+}
+
+.settings-category small {
+    display: block;
+    margin-top: 4px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.settings-divider {
+    width: 100%;
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 0;
+}
+
+.settings-field-label {
+    font-size: 14px;
+    font-weight: 500;
+}
+
+/* Moisture threshold */
+
+.threshold-value {
+    font-size: 36px;
+    font-weight: 700;
+    letter-spacing: -1px;
+    color: var(--primary);
+    font-variant-numeric: tabular-nums;
+}
+
+.threshold-slider {
+    width: 100%;
+    margin: 12px 0 0;
+    accent-color: var(--primary);
+    cursor: pointer;
+}
+
+.threshold-labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+/* Reporting interval buttons */
+
+.interval-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.interval-button {
+    padding: 16px 10px;
+    background-color: var(--surface);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-size: 18px;
+    font-weight: 600;
+    transition: background-color 150ms;
+}
+
+.interval-button.selected {
+    background-color: var(--primary);
+    color: white;
+    border-color: var(--primary);
+}
+
+.interval-button:hover:not(:disabled):not(.selected) {
+    background-color: var(--primary-light);
+    color: var(--primary);
+    border-color: var(--primary);
+}
+
+.settings-hint {
+    margin: auto 0 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+/* Password confirmation */
+
+.password-confirmation {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 20px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background-color: var(--primary-light);
+}
+
+.password-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--primary);
+}
+
+.secondary-button {
+    background-color: transparent;
+    color: var(--primary);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 16px;
+}
+
+.secondary-button:hover:not(:disabled) {
+    background-color: var(--surface);
+}
+
+.settings-shared-notice {
+    margin: -6px 0 0;
+    text-align: center;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.settings-loading {
+    padding: 24px;
+}
+
+.settings-panel>.error-message {
+    margin: 20px;
+}
+
+/* Mobile settings layout */
+
+@media (max-width: 760px) {
+    .settings-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .interval-buttons {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 480px) {
+    .settings-panel {
+        padding: 0;
+    }
+
+    .settings-header {
+        padding: 18px 16px;
+    }
+
+    .settings-form {
+        padding: 16px;
+    }
+
+    .settings-form .settings-card {
+        padding: 16px;
+    }
+
+    .settings-heading h2 {
+        font-size: 21px;
+    }
+
+    .settings-heading p {
+        font-size: 11px;
+    }
+
+    .settings-category {
+        gap: 8px;
+    }
+
+    .settings-category-icon {
+        width: 36px;
+        height: 36px;
+    }
+
+    .interval-button {
+        font-size: 16px;
+        padding: 12px 4px;
+    }
+}
+
+@media (max-width: 360px) {
+    .interval-buttons {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }

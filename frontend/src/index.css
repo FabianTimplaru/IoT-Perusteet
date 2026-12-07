@@ -1,18 +1,23 @@
 :root {
-    --bg: #F3F6F1;
-    --surface: #FFFFFF;
-    --primary: #397B4E;
-    --primary-light: #E8F2E8;
-    --text: #293B32;
-    --muted: #6B7C70;
-    --border: #DFE7DE;
-    --humidity: #438AC1;
-    --temperature: #D18447;
-    --danger: #C14A45;
-    --warning: #A56B25;
+    --bg: #D4DED2;
+    --surface: #F5F7F2;
+    --primary: #245638;
+    --primary-light: #DFEBDD;
+    --text: #192D22;
+    --muted: #53675A;
+    --border: #B5C5B3;
+    --humidity: #3279A8;
+    --temperature: #C47835;
+    --danger: #B83D38;
+    --warning: #95601E;
+
+    --radius: 20px;
+    --shadow: 0 4px 20px rgba(25, 45, 34, 0.10);
 
     --radius: 20px;
     --shadow: 0 4px 20px rgba(35, 60, 40, 0.045);
+
+    --display-font: ui-rounded, "Avenir Next Rounded", "Trebuchet MS", "Segoe UI", sans-serif;
 
     font-family: system-ui, -apple-system, BlinkMacSystemFont,
         "Segoe UI", sans-serif;
