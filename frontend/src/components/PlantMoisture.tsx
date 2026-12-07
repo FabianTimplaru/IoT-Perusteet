@@ -8,7 +8,15 @@ export default function PlantMoisture({ moisture }: PlantMoistureProps) {
 
     return (
         <div className="plant-moisture">
-            <svg viewBox="0 -5 200 250">
+            <svg
+                viewBox="0 -5 200 250"
+                role="img"
+                aria-label={
+                    moisture === null
+                        ? 'Mullan kosteustietoa ei ole saatavilla'
+                        : `Mullan kosteus ${moisture.toFixed(1)} prosenttia`
+                }
+            >
 
                 {/* Flowerpot clipping area */}
                 <defs>

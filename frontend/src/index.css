@@ -1,10 +1,26 @@
 :root {
-    --bg: #F5F8F3;
+    --bg: #F3F6F1;
     --surface: #FFFFFF;
     --primary: #397B4E;
+    --primary-light: #E8F2E8;
     --text: #293B32;
+    --muted: #6B7C70;
+    --border: #DFE7DE;
     --humidity: #438AC1;
     --temperature: #D18447;
+    --danger: #C14A45;
+    --warning: #A56B25;
+
+    --radius: 20px;
+    --shadow: 0 4px 20px rgba(35, 60, 40, 0.045);
+
+    font-family: system-ui, -apple-system, BlinkMacSystemFont,
+        "Segoe UI", sans-serif;
+    color: var(--text);
+    background-color: var(--bg);
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
 }
 
 * {
@@ -13,13 +29,42 @@
 
 body {
     margin: 0;
-    background-color: var(--bg);
-    color: var(--text);
-    font-family: system-ui, sans-serif;
+    min-width: 320px;
+    min-height: 100vh;
 }
 
 button,
 input,
 select {
     font: inherit;
+}
+
+button {
+    cursor: pointer;
+}
+
+button:disabled {
+    cursor: not-allowed;
+}
+
+button,
+input,
+select {
+    -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 4px;
+}
+
+h1,
+h2,
+p {
+    margin-top: 0;
+}
+
+::selection {
+    background-color: var(--primary-light);
+    color: var(--text);
 }

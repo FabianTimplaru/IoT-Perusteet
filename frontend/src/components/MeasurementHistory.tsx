@@ -143,6 +143,7 @@ export default function MeasurementHistory({ latestTimestamp }: MeasurementHisto
                     onChange={(event) => {
                         setLoading(true);
                         setError(null);
+                        setMeasurements([]);
                         setRange(event.target.value as MeasurementRange);
                     }}
                     value={range}>
@@ -153,21 +154,27 @@ export default function MeasurementHistory({ latestTimestamp }: MeasurementHisto
                     <option value="year">Vuosi</option>
                 </select>
             </div>
-            {loading
-                ? <p>Ladataan mittaushistoriaa...</p>
-                : error !== null
-                    ? <p>{error}</p>
-                    : measurements.length === 0
-                        ? <p>Ei mittaustietoja valitulla aikavälillä.</p>
-                        : <Chart
-                            chartType='LineChart'
-                            width='100%'
-                            height='320px'
-                            data={chartData}
-                            options={chartOptions}
-                            chartLanguage='fi'
-                            loader={<p>Ladataan kuvaajaa...</p>} />
-            }
+            {error && (
+                <div className="error-message" role="alert">
+                    {error}
+                </div>
+            )}
+
+            {loading ? (
+                <p>Ladataan mittaushistoriaa...</p>
+            ) : measurements.length > 0 ? (
+                <Chart
+                    chartType="LineChart"
+                    width="100%"
+                    height="320px"
+                    data={chartData}
+                    options={chartOptions}
+                    chartLanguage="fi"
+                    loader={<p>Ladataan kuvaajaa...</p>}
+                />
+            ) : !error ? (
+                <p>Ei mittaustietoja valitulla aikavälillä.</p>
+            ) : null}
         </div >
     );
 };
