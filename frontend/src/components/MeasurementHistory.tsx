@@ -78,19 +78,41 @@ export default function MeasurementHistory({ latestTimestamp }: MeasurementHisto
         backgroundColor: "transparent",
         lineWidth: 2,
         pointSize: measurements.length > 100 ? 0 : 3,
+
         chartArea: {
-            width: "85%",
+            left: 65,
+            right: 20,
+            top: 20,
+            bottom: 45,
             height: "75%"
         },
+
         hAxis: {
-            format: selectedRange
+            format: selectedRange,
+            textStyle: {
+                fontSize: 11,
+                color: "#53675A"
+            }
         },
+
         vAxis: {
             title: selectedMetric.unit,
+            textPosition: "out",
+
+            textStyle: {
+                fontSize: 11,
+                color: "#53675A"
+            },
+
+            titleTextStyle: {
+                fontSize: 12,
+                color: "#53675A",
+                italic: false
+            },
+
             viewWindow: metric === 'temperature'
                 ? undefined
-                :
-                {
+                : {
                     min: 0,
                     max: 100
                 }
