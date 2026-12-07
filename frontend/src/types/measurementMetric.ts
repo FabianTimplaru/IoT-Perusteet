@@ -1,0 +1,1 @@
+export type MeasurementMetric = 'moisture' | 'temperature' | 'airHumidity';

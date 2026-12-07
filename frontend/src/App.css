@@ -49,13 +49,6 @@
     padding: 24px;
 }
 
-.measurement-history {
-    background-color: var(--surface);
-    border-radius: 16px;
-    padding: 24px;
-    margin-top: 24px;
-}
-
 .plant-moisture {
     width: 100%;
     max-width: 250px;
@@ -74,4 +67,26 @@
 
 .humidity-icon {
     color: var(--humidity);
+}
+
+.measurement-history {
+    background-color: var(--surface);
+    border-radius: 16px;
+    padding: 24px;
+    margin-top: 24px;
+}
+
+.history-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.history-controls select {
+    padding: 8px;
+    border-radius: 8px;
+    border: 1px solid #ccc;
+    background-color: var(--surface);
 }
